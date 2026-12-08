@@ -56,6 +56,14 @@ public class Wk7BotOptions
     public string? GeminiApiKey { get; init; }
 
     /// <summary>
+    /// Gets the model names tried for Gemini generation, in order. When empty the service asks the
+    /// API which models the key can actually use, so a retired or renamed model cannot silently
+    /// break recipe and seasonal generation.
+    /// </summary>
+    [ConfigurationKeyName("gemini_models")]
+    public string[] GeminiModels { get; init; } = [];
+
+    /// <summary>
     /// Gets or sets the OAuth client ID of the Battle.net application registered on develop.battle.net.
     /// </summary>
     [ConfigurationKeyName("battlenet_client_id")]
@@ -303,7 +311,7 @@ public class Wk7BotOptions
     /// Gets or sets the Discord channel name for the Steam friend activity digest.
     /// </summary>
     [ConfigurationKeyName("steam_friend_digest_channel_name")]
-    public string SteamFriendDigestChannelName { get; init; } = "\U0001F3AEgame-deals";
+    public string SteamFriendDigestChannelName { get; init; } = "\U0001F3C6leaderboard";
 
     /// <summary>
     /// Gets or sets the local time (HH:mm) of the Steam friend activity digest post.

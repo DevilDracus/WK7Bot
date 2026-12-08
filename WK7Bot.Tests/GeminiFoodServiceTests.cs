@@ -87,7 +87,20 @@ public class GeminiFoodServiceTests
         }
 
         public int CallCount { get; private set; }
+
         public List<string> RequestUrls { get; } = new();
+
+        /// <summary>
+        /// Requests that actually ask a model to generate, excluding the one-off model listing.
+        /// </summary>
+        public List<string> GenerationUrls => RequestUrls
+            .Where(url => url.Contains(":generateContent", StringComparison.Ordinal))
+            .ToList();
+
+        /// <summary>
+        /// Number of generation requests, excluding the one-off model listing.
+        /// </summary>
+        public int GenerationCount => GenerationUrls.Count;
         public List<string> Payloads { get; } = new();
 
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
@@ -95,22 +108,32 @@ public class GeminiFoodServiceTests
             cancellationToken.ThrowIfCancellationRequested();
             CallCount++;
             RequestUrls.Add(request.RequestUri!.ToString());
-            Payloads.Add(request.Content is null
-                ? string.Empty
-                : request.Content.ReadAsStringAsync().GetAwaiter().GetResult());
+            if (request.Content is not null)
+            {
+                Payloads.Add(request.Content.ReadAsStringAsync().GetAwaiter().GetResult());
+            }
             return Task.FromResult(_responder(request));
         }
     }
 
-    private static GeminiFoodService CreateService(HttpMessageHandler handler, string? apiKey = TestApiKey)
+    private static GeminiFoodService CreateService(HttpMessageHandler handler, string? apiKey = TestApiKey, string[]? models = null)
     {
-        var options = Microsoft.Extensions.Options.Options.Create(new Wk7BotOptions { GeminiApiKey = apiKey });
+        var options = Microsoft.Extensions.Options.Options.Create(
+            new Wk7BotOptions { GeminiApiKey = apiKey, GeminiModels = models ?? [] });
 
         return new GeminiFoodService(
             new HttpClient(handler),
             options,
             NullLogger<GeminiFoodService>.Instance,
             new GeminiCircuitBreaker(NullLogger<GeminiCircuitBreaker>.Instance));
+    }
+
+    /// <summary>
+    /// True when the request asks Gemini which models the key may use, rather than asking one to generate.
+    /// </summary>
+    private static bool IsModelListing(HttpRequestMessage request)
+    {
+        return request.RequestUri!.AbsolutePath.EndsWith("/models", StringComparison.Ordinal);
     }
 
     private static HttpResponseMessage Json(string json, HttpStatusCode statusCode = HttpStatusCode.OK)
@@ -237,7 +260,7 @@ public class GeminiFoodServiceTests
 
         await service.GetSeasonalProduceAsync(new DateTime(2026, 7, 1));
 
-        var url = Assert.Single(handler.RequestUrls);
+        var url = Assert.Single(handler.GenerationUrls);
         Assert.Contains("generativelanguage.googleapis.com", url);
         Assert.Contains(":generateContent", url);
         Assert.Contains($"key={TestApiKey}", url);
@@ -273,6 +296,11 @@ public class GeminiFoodServiceTests
         string? primaryModel = null;
         var handler = new StubHttpMessageHandler(request =>
         {
+            if (IsModelListing(request))
+            {
+                return Json("{}");
+            }
+
             var model = ModelName(request.RequestUri!.ToString());
             primaryModel ??= model;
             return string.Equals(model, primaryModel, StringComparison.Ordinal)
@@ -284,8 +312,8 @@ public class GeminiFoodServiceTests
         var result = await service.GetSeasonalProduceAsync(new DateTime(2026, 7, 1));
 
         Assert.NotNull(result);
-        Assert.Equal(4, handler.CallCount);
-        Assert.NotEqual(ModelName(handler.RequestUrls[0]), ModelName(handler.RequestUrls[3]));
+        Assert.Equal(4, handler.GenerationCount);
+        Assert.NotEqual(ModelName(handler.GenerationUrls[0]), ModelName(handler.GenerationUrls[3]));
     }
 
     [Fact]
@@ -297,7 +325,7 @@ public class GeminiFoodServiceTests
         var result = await service.GetSeasonalProduceAsync(new DateTime(2026, 7, 1));
 
         Assert.Null(result);
-        Assert.Equal(6, handler.CallCount);
+        Assert.Equal(6, handler.GenerationCount);
     }
 
     [Fact]
@@ -309,23 +337,25 @@ public class GeminiFoodServiceTests
         var result = await service.GetSeasonalProduceAsync(new DateTime(2026, 7, 1));
 
         Assert.Null(result);
-        Assert.Equal(2, handler.CallCount);
+        Assert.Equal(2, handler.GenerationCount);
     }
 
     [Fact]
     public async Task GetSeasonalProduceAsync_RetriesTransientFailure_ThenSucceeds()
     {
         int calls = 0;
-        var handler = new StubHttpMessageHandler(_ =>
-            ++calls == 1
-                ? new HttpResponseMessage(HttpStatusCode.ServiceUnavailable)
-                : Json(Envelope(ProduceJson)));
+        var handler = new StubHttpMessageHandler(request =>
+            IsModelListing(request)
+                ? Json("{}")
+                : ++calls == 1
+                    ? new HttpResponseMessage(HttpStatusCode.ServiceUnavailable)
+                    : Json(Envelope(ProduceJson)));
         var service = CreateService(handler);
 
         var result = await service.GetSeasonalProduceAsync(new DateTime(2026, 7, 1));
 
         Assert.NotNull(result);
-        Assert.Equal(2, handler.CallCount);
+        Assert.Equal(2, handler.GenerationCount);
     }
 
     [Fact]
@@ -337,7 +367,7 @@ public class GeminiFoodServiceTests
         var result = await service.GetWeeklyRenalRecipeAsync(new DateTime(2026, 7, 1));
 
         Assert.Null(result);
-        Assert.Equal(6, handler.CallCount);
+        Assert.Equal(6, handler.GenerationCount);
     }
 
     [Fact]
@@ -455,5 +485,59 @@ public class GeminiFoodServiceTests
         var service = CreateService(handler);
 
         await Assert.ThrowsAsync<ArgumentNullException>(() => service.FormatRecipeAsync(null!));
+    }
+
+    [Fact]
+    public async Task GetSeasonalProduceAsync_PrefersFlashModelListedByTheApi()
+    {
+        const string modelsJson = """
+        {
+          "models": [
+            { "name": "models/gemini-x-pro", "supportedGenerationMethods": ["generateContent"] },
+            { "name": "models/gemini-x-flash-lite", "supportedGenerationMethods": ["generateContent"] },
+            { "name": "models/gemini-x-flash", "supportedGenerationMethods": ["generateContent"] },
+            { "name": "models/gemini-embed", "supportedGenerationMethods": ["embedContent"] }
+          ]
+        }
+        """;
+
+        var handler = new StubHttpMessageHandler(request =>
+            request.RequestUri!.AbsolutePath.EndsWith("/models", StringComparison.Ordinal)
+                ? Json(modelsJson)
+                : Json(Envelope(ProduceJson)));
+
+        var service = CreateService(handler);
+        await service.GetSeasonalProduceAsync(new DateTime(2026, 7, 1));
+
+        Assert.Contains(handler.RequestUrls, url => url.Contains("models/gemini-x-flash:generateContent", StringComparison.Ordinal));
+        Assert.DoesNotContain(handler.RequestUrls, url => url.Contains("gemini-x-flash-lite:generateContent", StringComparison.Ordinal));
+        Assert.DoesNotContain(handler.RequestUrls, url => url.Contains("gemini-embed:generateContent", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task GetSeasonalProduceAsync_UsesConfiguredModelsWithoutListing()
+    {
+        var handler = new StubHttpMessageHandler(_ => Json(Envelope(ProduceJson)));
+
+        var service = CreateService(handler, models: ["gemini-pinned-flash"]);
+        await service.GetSeasonalProduceAsync(new DateTime(2026, 7, 1));
+
+        Assert.DoesNotContain(handler.RequestUrls, url => url.Contains("/v1beta/models?", StringComparison.Ordinal));
+        Assert.Contains(handler.RequestUrls, url => url.Contains("gemini-pinned-flash:generateContent", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task GetSeasonalProduceAsync_FallsBackToBuiltInModels_WhenListingFails()
+    {
+        var handler = new StubHttpMessageHandler(request =>
+            request.RequestUri!.AbsolutePath.EndsWith("/models", StringComparison.Ordinal)
+                ? Json("{}", HttpStatusCode.Forbidden)
+                : Json(Envelope(ProduceJson)));
+
+        var service = CreateService(handler);
+        var result = await service.GetSeasonalProduceAsync(new DateTime(2026, 7, 1));
+
+        Assert.NotNull(result);
+        Assert.Contains(handler.RequestUrls, url => url.Contains("gemini-3.8-flash:generateContent", StringComparison.Ordinal));
     }
 }

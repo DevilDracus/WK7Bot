@@ -26,6 +26,12 @@ public class GeminiFoodService : IGeminiFoodService
     private readonly ICircuitBreaker _circuitBreaker;
 
     /// <summary>
+    /// Models resolved from the API (or from configuration) on first use, so discovery costs one
+    /// request per process rather than one per generation.
+    /// </summary>
+    private IReadOnlyList<string>? _candidateModels;
+
+    /// <summary>
     /// Primary Gemini model used for structured output generation.
     /// </summary>
     private const string PrimaryModel = "gemini-3.8-flash";
@@ -255,6 +261,104 @@ public class GeminiFoodService : IGeminiFoodService
     }
 
     /// <summary>
+    /// Returns the Gemini models to try, in order of preference. An explicit <c>gemini_models</c>
+    /// configuration wins; otherwise the API is asked which models the key can use, which keeps
+    /// generation working when a model is renamed or retired.
+    /// </summary>
+    /// <param name="cancellationToken">A token to monitor for cancellation.</param>
+    /// <returns>An ordered, non-empty list of model names.</returns>
+    private async Task<IReadOnlyList<string>> GetCandidateModelsAsync(CancellationToken cancellationToken)
+    {
+        if (_options.GeminiModels is { Length: > 0 })
+        {
+            return _options.GeminiModels;
+        }
+
+        if (_candidateModels is { Count: > 0 })
+        {
+            return _candidateModels;
+        }
+
+        List<string> discovered = [];
+        try
+        {
+            string url = $"https://generativelanguage.googleapis.com/v1beta/models?key={_options.GeminiApiKey}";
+            using HttpResponseMessage response = await _httpClient.GetAsync(url, cancellationToken).ConfigureAwait(false);
+            if (response.IsSuccessStatusCode)
+            {
+                string json = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
+                using JsonDocument document = JsonDocument.Parse(json);
+                if (document.RootElement.TryGetProperty("models", out JsonElement models))
+                {
+                    foreach (JsonElement model in models.EnumerateArray())
+                    {
+                        string? name = model.TryGetProperty("name", out JsonElement nameElement)
+                            ? nameElement.GetString()
+                            : null;
+                        if (string.IsNullOrWhiteSpace(name))
+                        {
+                            continue;
+                        }
+
+                        if (!model.TryGetProperty("supportedGenerationMethods", out JsonElement methods))
+                        {
+                            continue;
+                        }
+
+                        bool canGenerate = false;
+                        foreach (JsonElement method in methods.EnumerateArray())
+                        {
+                            if (string.Equals(method.GetString(), "generateContent", StringComparison.Ordinal))
+                            {
+                                canGenerate = true;
+                                break;
+                            }
+                        }
+
+                        if (canGenerate)
+                        {
+                            discovered.Add(name.Replace("models/", string.Empty, StringComparison.Ordinal));
+                        }
+                    }
+                }
+            }
+            else
+            {
+                _logger.LogWarning("Gemini model listing returned {Status}; falling back to configured defaults.", response.StatusCode);
+            }
+        }
+        catch (Exception ex) when (ex is HttpRequestException or JsonException or TaskCanceledException or IOException)
+        {
+            _logger.LogWarning(ex, "Could not list Gemini models; falling back to the built-in candidates.");
+        }
+
+        List<string> ordered = discovered
+            .Where(m => m.Contains("flash", StringComparison.OrdinalIgnoreCase))
+            .Where(m => !m.Contains("image", StringComparison.OrdinalIgnoreCase))
+            .OrderBy(m => m.Contains("lite", StringComparison.OrdinalIgnoreCase) ? 1 : 0)
+            .ThenByDescending(m => m, StringComparer.Ordinal)
+            .Take(4)
+            .ToList();
+
+        if (ordered.Count == 0)
+        {
+            ordered = discovered
+                .Where(m => !m.Contains("embedding", StringComparison.OrdinalIgnoreCase))
+                .Take(4)
+                .ToList();
+        }
+
+        if (ordered.Count == 0)
+        {
+            ordered = [PrimaryModel, FallbackModel];
+        }
+
+        _candidateModels = ordered;
+        _logger.LogInformation("Gemini models in use: {Models}", string.Join(", ", ordered));
+        return ordered;
+    }
+
+    /// <summary>
     /// Submits a structured JSON generation payload to Gemini with automatic model fallback and retries on 503/429 errors.
     /// </summary>
     private async Task<TResponse?> RequestGeminiStructuredOutputAsync<TResponse>(string prompt, JsonObject jsonSchema, CancellationToken cancellationToken = default) where TResponse : class
@@ -263,8 +367,9 @@ public class GeminiFoodService : IGeminiFoodService
         {
             return null;
         }
-        // Try Primary Model first, then fall back to FallbackModel if unavailable
-        string[] candidateModels = { PrimaryModel, FallbackModel };
+        // Ask which models this key can actually use; a retired name would otherwise fail every
+        // call and trip the circuit breaker with a misleading error.
+        IReadOnlyList<string> candidateModels = await GetCandidateModelsAsync(cancellationToken).ConfigureAwait(false);
 
         foreach (var modelName in candidateModels)
         {
