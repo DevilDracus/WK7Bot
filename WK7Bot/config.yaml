@@ -1,6 +1,6 @@
 ﻿name: "WK7 Bot"
 description: "Discord Bot for Home Assistant integration and RSS feed management."
-version: "1.1.67"
+version: "1.1.68"
 slug: "wk7bot"
 image: "ghcr.io/devildracus/wk7bot"
 ingress: true
@@ -74,6 +74,7 @@ options:
     api_token: ""
     api_secret: ""
     endpoint_url: "https://api.getnotify.me/v1/notify"
+    poll_seconds: 45
   features:
     rss_polling_enabled: true
     home_assistant_notifier_enabled: true
@@ -190,6 +191,7 @@ schema:
     target_user_id: str?
     api_token: str?
     api_secret: str?
+    poll_seconds: int?
     endpoint_url: str?
   features:
     rss_polling_enabled: bool

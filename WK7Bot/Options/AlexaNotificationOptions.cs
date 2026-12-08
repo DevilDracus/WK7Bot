@@ -30,4 +30,11 @@ public class AlexaNotificationOptions
     /// </summary>
     [ConfigurationKeyName("endpoint_url")]
     public string? EndpointUrl { get; init; } = "https://api.getnotify.me/v1/notify";
+
+    /// <summary>
+    /// Gets or sets how often, in seconds, every readable channel is swept for new mentions.
+    /// Clamped to 15–300 seconds; 45 keeps Alexa announcements prompt without hammering the API.
+    /// </summary>
+    [ConfigurationKeyName("poll_seconds")]
+    public int PollSeconds { get; init; } = 45;
 }

@@ -117,7 +117,20 @@ public abstract class SingleFlightCache<TValue>
             // Attached after storing, so a fetch that completed synchronously still evicts itself.
             // The entry disappears exactly when the shared fetch settles — never when a waiting
             // caller cancels its own token — which keeps the single-flight guarantee intact.
-            _ = fetch.ContinueWith(_ => EvictInFlight(key, fetch));
+            //
+            // The exception is read here on purpose. A fetch that fails while nobody is waiting
+            // (a background poll, a caller that already gave up) otherwise finalises unobserved and
+            // surfaces as TaskScheduler.UnobservedTaskException — reported to Discord as a bot fault
+            // even though a timed-out or TLS-failed upstream is an expected outcome.
+            _ = fetch.ContinueWith(
+                settled =>
+                {
+                    _ = settled.Exception;
+                    EvictInFlight(key, fetch);
+                },
+                CancellationToken.None,
+                TaskContinuationOptions.ExecuteSynchronously,
+                TaskScheduler.Default);
 
             return fetch;
         }
