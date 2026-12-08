@@ -540,4 +540,50 @@ public class GeminiFoodServiceTests
         Assert.NotNull(result);
         Assert.Contains(handler.RequestUrls, url => url.Contains("gemini-3.8-flash:generateContent", StringComparison.Ordinal));
     }
+
+    [Fact]
+    public async Task GetSeasonalProduceAsync_PrefersStableModelOverPreviewAndOmni()
+    {
+        const string modelsJson = """
+        {
+          "models": [
+            { "name": "models/gemini-omni-flash-preview", "supportedGenerationMethods": ["generateContent"] },
+            { "name": "models/gemini-flash-latest", "supportedGenerationMethods": ["generateContent"] },
+            { "name": "models/gemini-2.5-flash-preview-09-2025", "supportedGenerationMethods": ["generateContent"] }
+          ]
+        }
+        """;
+
+        var handler = new StubHttpMessageHandler(request =>
+            IsModelListing(request) ? Json(modelsJson) : Json(Envelope(ProduceJson)));
+
+        var service = CreateService(handler);
+        await service.GetSeasonalProduceAsync(new DateTime(2026, 7, 1));
+
+        Assert.Contains(handler.GenerationUrls, url => url.Contains("gemini-flash-latest:generateContent", StringComparison.Ordinal));
+        Assert.DoesNotContain(handler.GenerationUrls, url => url.Contains("omni", StringComparison.OrdinalIgnoreCase));
+    }
+
+    [Fact]
+    public async Task GetSeasonalProduceAsync_DoesNotRetryARateLimitedModel()
+    {
+        var handler = new StubHttpMessageHandler(request =>
+        {
+            if (IsModelListing(request))
+            {
+                return Json("{}");
+            }
+
+            return request.RequestUri!.ToString().Contains("gemini-3.8-flash", StringComparison.Ordinal)
+                ? Json("{}", HttpStatusCode.TooManyRequests)
+                : Json(Envelope(ProduceJson));
+        });
+
+        var service = CreateService(handler);
+        var result = await service.GetSeasonalProduceAsync(new DateTime(2026, 7, 1));
+
+        Assert.NotNull(result);
+        Assert.Single(handler.GenerationUrls.Where(url => url.Contains("gemini-3.8-flash", StringComparison.Ordinal)));
+        Assert.Equal(2, handler.GenerationCount);
+    }
 }

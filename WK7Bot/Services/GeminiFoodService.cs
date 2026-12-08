@@ -261,6 +261,77 @@ public class GeminiFoodService : IGeminiFoodService
     }
 
     /// <summary>
+    /// Ranks a model name so the most dependable option is tried first: a <c>-latest</c> alias is
+    /// preferred over a dated build, a general flash model over a lite one, and anything preview,
+    /// experimental or multimodal-omni last — those are the names that answered 429 in practice.
+    /// </summary>
+    /// <param name="modelName">The model name reported by the API.</param>
+    /// <returns>A sort key; lower is more preferred.</returns>
+    private static int ModelRank(string modelName)
+    {
+        int rank = 0;
+
+        if (modelName.Contains("latest", StringComparison.OrdinalIgnoreCase))
+        {
+            rank -= 40;
+        }
+
+        if (modelName.Contains("preview", StringComparison.OrdinalIgnoreCase))
+        {
+            rank += 60;
+        }
+
+        if (modelName.Contains("experimental", StringComparison.OrdinalIgnoreCase)
+            || modelName.Contains("exp-", StringComparison.OrdinalIgnoreCase))
+        {
+            rank += 60;
+        }
+
+        if (modelName.Contains("thinking", StringComparison.OrdinalIgnoreCase))
+        {
+            rank += 40;
+        }
+
+        if (modelName.Contains("omni", StringComparison.OrdinalIgnoreCase))
+        {
+            rank += 30;
+        }
+
+        if (modelName.Contains("flash", StringComparison.OrdinalIgnoreCase))
+        {
+            rank -= 10;
+        }
+
+        if (modelName.Contains("lite", StringComparison.OrdinalIgnoreCase))
+        {
+            rank += 15;
+        }
+
+        if (modelName.Contains("pro", StringComparison.OrdinalIgnoreCase))
+        {
+            rank += 5;
+        }
+
+        return rank;
+    }
+
+    /// <summary>
+    /// Filters out models that cannot answer a text generation request, however many methods the
+    /// API advertises for them.
+    /// </summary>
+    /// <param name="modelName">The model name reported by the API.</param>
+    /// <returns><see langword="true"/> when the model is not a text generator.</returns>
+    private static bool IsNonTextModel(string modelName)
+    {
+        return modelName.Contains("embedding", StringComparison.OrdinalIgnoreCase)
+            || modelName.Contains("image", StringComparison.OrdinalIgnoreCase)
+            || modelName.Contains("imagen", StringComparison.OrdinalIgnoreCase)
+            || modelName.Contains("tts", StringComparison.OrdinalIgnoreCase)
+            || modelName.Contains("audio", StringComparison.OrdinalIgnoreCase)
+            || modelName.Contains("veo", StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>
     /// Returns the Gemini models to try, in order of preference. An explicit <c>gemini_models</c>
     /// configuration wins; otherwise the API is asked which models the key can use, which keeps
     /// generation working when a model is renamed or retired.
@@ -333,18 +404,17 @@ public class GeminiFoodService : IGeminiFoodService
         }
 
         List<string> ordered = discovered
-            .Where(m => m.Contains("flash", StringComparison.OrdinalIgnoreCase))
-            .Where(m => !m.Contains("image", StringComparison.OrdinalIgnoreCase))
-            .OrderBy(m => m.Contains("lite", StringComparison.OrdinalIgnoreCase) ? 1 : 0)
+            .Where(m => !IsNonTextModel(m))
+            .OrderBy(ModelRank)
             .ThenByDescending(m => m, StringComparer.Ordinal)
-            .Take(4)
+            .Take(6)
             .ToList();
 
         if (ordered.Count == 0)
         {
             ordered = discovered
-                .Where(m => !m.Contains("embedding", StringComparison.OrdinalIgnoreCase))
-                .Take(4)
+                .Where(m => !IsNonTextModel(m))
+                .Take(6)
                 .ToList();
         }
 
@@ -418,7 +488,10 @@ public class GeminiFoodService : IGeminiFoodService
                     return await _httpClient.PostAsync(requestUrl, content, cancellationToken).ConfigureAwait(false);
                 },
                 maxRetries,
-                HttpRetry.IsTransientResponse,
+                // A 429 means this model's quota is spent, not that the attempt was unlucky.
+                // Retrying it burns the remaining budget and delays the next candidate, so only
+                // server-side faults are retried in place.
+                static r => (int)r.StatusCode >= 500,
                 attempt => TimeSpan.FromMilliseconds(delayMs * (1 << (attempt - 1))),
                 r => r.StatusCode == HttpStatusCode.ServiceUnavailable ? ServiceUnavailableExtraDelay : TimeSpan.Zero,
                 ex => IsTransient(ex),
@@ -438,9 +511,11 @@ public class GeminiFoodService : IGeminiFoodService
             int statusCode = (int)response.StatusCode;
             string errorBody = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
 
-            _logger.LogError(
+            _logger.LogWarning(
                 "Gemini API call to model {Model} failed with status code {StatusCode}: {ErrorBody}",
-                modelName, response.StatusCode, errorBody);
+                modelName,
+                response.StatusCode,
+                errorBody.Length > 300 ? string.Concat(errorBody.AsSpan(0, 300), " …") : errorBody);
 
             return null;
         }
