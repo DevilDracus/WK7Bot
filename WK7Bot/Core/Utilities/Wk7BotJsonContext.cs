@@ -4,6 +4,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
 using WK7Bot.Models;
+using WK7Bot.Models.Steam;
 
 /// <summary>
 /// Source-generated JSON serializer context for the DTOs serialized across the bot's services and models.
@@ -34,6 +35,10 @@ using WK7Bot.Models;
 [JsonSerializable(typeof(OpenFoodFactsProduct))]
 [JsonSerializable(typeof(List<OpenFoodFactsProduct>))]
 [JsonSerializable(typeof(UserPresenceEntity))]
+[JsonSerializable(typeof(SteamGlobalAchievementsResponse))]
+[JsonSerializable(typeof(SteamGlobalAchievementsData))]
+[JsonSerializable(typeof(SteamGlobalAchievementPercent))]
+[JsonSerializable(typeof(Dictionary<string, double>))]
 [JsonSerializable(typeof(SteamUserData))]
 [JsonSerializable(typeof(BattleNetUserData))]
 [JsonSerializable(typeof(DiscordPresenceDiscoveryPayload))]

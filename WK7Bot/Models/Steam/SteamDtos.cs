@@ -590,3 +590,46 @@ public class OwnedGameItem
     [JsonPropertyName("name")]
     public string? Name { get; set; }
 }
+
+/// <summary>
+/// Root container for the Steam GetGlobalAchievementPercentagesForApp response.
+/// </summary>
+public class SteamGlobalAchievementsResponse
+{
+    /// <summary>
+    /// Gets or sets the payload holding one entry per achievement defined by the game.
+    /// </summary>
+    [JsonPropertyName("achievementpercentages")]
+    public SteamGlobalAchievementsData? Data { get; set; }
+}
+
+/// <summary>
+/// Achievement list returned by GetGlobalAchievementPercentagesForApp.
+/// </summary>
+public class SteamGlobalAchievementsData
+{
+    /// <summary>
+    /// Gets or sets the global unlock percentages, keyed by achievement API name.
+    /// </summary>
+    [JsonPropertyName("achievements")]
+    public List<SteamGlobalAchievementPercent> Achievements { get; set; } = [];
+}
+
+/// <summary>
+/// Global unlock percentage for a single achievement.
+/// </summary>
+public class SteamGlobalAchievementPercent
+{
+    /// <summary>
+    /// Gets or sets the achievement API name, which matches the name used by the player stats API.
+    /// </summary>
+    [JsonPropertyName("name")]
+    public string? Name { get; set; }
+
+    /// <summary>
+    /// Gets or sets the percentage of all players who unlocked the achievement, sent as a string.
+    /// </summary>
+    [JsonPropertyName("percent")]
+    [JsonConverter(typeof(FlexibleDoubleConverter))]
+    public double Percent { get; set; }
+}

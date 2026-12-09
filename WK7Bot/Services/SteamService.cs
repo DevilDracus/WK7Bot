@@ -170,9 +170,12 @@ public partial class SteamService : BaseGameApiClient, ISteamService
             {
                 if (schemaMap.TryGetValue(achievement.ApiName, out var schemaItem))
                 {
-                    if (!string.IsNullOrWhiteSpace(schemaItem.Icon))
+                    string iconUrl = BuildAchievementIconUrl(appId, schemaItem.Icon);
+                    if (!string.IsNullOrWhiteSpace(iconUrl))
                     {
-                        achievement.IconUrl = schemaItem.Icon;
+                        // The schema stores a bare file name; the digest needs a full address or
+                        // Discord has nothing to show as a thumbnail.
+                        achievement.IconUrl = iconUrl;
                     }
 
                     if (!string.IsNullOrWhiteSpace(schemaItem.DisplayName))

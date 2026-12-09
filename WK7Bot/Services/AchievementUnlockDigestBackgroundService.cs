@@ -21,6 +21,12 @@ public class AchievementUnlockDigestBackgroundService : BackgroundService
     /// <summary>Polling cadence for the digest.</summary>
     private static readonly TimeSpan PollInterval = TimeSpan.FromMinutes(30);
 
+    /// <summary>Most achievements announced in one cycle, so a backlog cannot flood the channel.</summary>
+    private const int MaxAchievementsPerDigest = 25;
+
+    /// <summary>Embeds per message; Discord rejects more than ten in one message.</summary>
+    private const int EmbedsPerMessage = 10;
+
     private readonly IServiceScopeFactory _scopeFactory;
     private readonly DiscordSocketClient _discordClient;
     private readonly ISteamService _steamService;
@@ -195,11 +201,18 @@ public class AchievementUnlockDigestBackgroundService : BackgroundService
             return;
         }
 
-        var embed = BuildEmbed(newAchievements);
         try
         {
-            await channel.SendMessageAsync(embed: embed).ConfigureAwait(false);
-            _logger.LogInformation("Posted {Count} new achievement unlock(s) to {Channel}.", newAchievements.Count, channel.Name);
+            int posted = 0;
+
+            foreach (var chunk in newAchievements.Take(MaxAchievementsPerDigest).Chunk(EmbedsPerMessage))
+            {
+                var embeds = chunk.Select(BuildAchievementEmbed).ToArray();
+                await channel.SendMessageAsync(embeds: embeds).ConfigureAwait(false);
+                posted += embeds.Length;
+            }
+
+            _logger.LogInformation("Posted {Count} new achievement unlock(s) to {Channel}.", posted, channel.Name);
         }
         catch (Exception ex)
         {
@@ -207,37 +220,51 @@ public class AchievementUnlockDigestBackgroundService : BackgroundService
         }
     }
 
-    private static Embed BuildEmbed(IReadOnlyList<(string GameName, SteamAchievement Achievement, ulong DiscordUserId)> items)
+    /// <summary>
+    /// Builds one embed per achievement so each entry can carry its own icon as a thumbnail.
+    /// </summary>
+    /// <remarks>
+    /// A single embed holds one thumbnail, so the previous design printed the icon URL as text —
+    /// Discord does not render links inside embed fields, which is why no icon was visible.
+    /// </remarks>
+    /// <param name="item">The unlocked achievement, its game, and the Discord user who unlocked it.</param>
+    /// <returns>A ready-to-send embed.</returns>
+    private static Embed BuildAchievementEmbed((string GameName, SteamAchievement Achievement, ulong DiscordUserId) item)
     {
+        var achievement = item.Achievement;
+
         var builder = new EmbedBuilder()
-            .WithTitle("🏆 Achievement Unlock Digest")
-            .WithDescription("Newly unlocked Steam achievements.")
-            .WithColor(Color.Gold)
-            .WithTimestamp(DateTimeOffset.UtcNow)
-            .WithFooter("WK7 Bot • Achievement Unlock Digest");
+            .WithAuthor(item.GameName)
+            .WithTitle($"🏆 {achievement.Name}")
+            .WithColor(new Color(AchievementRarity.ColorValue(achievement.PercentUnlocked)))
+            .WithFooter("WK7 Bot • Achievement Unlock Digest")
+            .WithTimestamp(DateTimeOffset.UtcNow);
 
-        var added = 0;
-        foreach (var item in items)
+        if (!string.IsNullOrWhiteSpace(achievement.Description))
         {
-            if (added >= 25)
-            {
-                break;
-            }
+            builder.WithDescription(achievement.Description);
+        }
 
-            var achievement = item.Achievement;
-            var rarity = achievement.PercentUnlocked > 0
-                ? $"{achievement.PercentUnlocked:F1}%"
-                : "unknown";
+        builder.AddField("Rarity", AchievementRarity.Format(achievement.PercentUnlocked), inline: true);
 
-            var value = $"Game: {item.GameName}\n" +
-                        $"Rarity: {rarity}\n" +
-                        (string.IsNullOrWhiteSpace(achievement.IconUrl) ? string.Empty : $"Icon: {achievement.IconUrl}\n") +
-                        (item.DiscordUserId > 0 ? $"User: <@{item.DiscordUserId}>" : string.Empty);
+        if (item.DiscordUserId > 0)
+        {
+            builder.AddField("Unlocked by", $"<@{item.DiscordUserId}>", inline: true);
+        }
 
-            builder.AddField(achievement.Name, value, inline: false);
-            added++;
+        if (achievement.UnlockTime is { } unlockedAt)
+        {
+            builder.AddField("When", $"<t:{unlockedAt.ToUnixTimeSeconds()}:R>", inline: true);
+        }
+
+        if (!string.IsNullOrWhiteSpace(achievement.IconUrl)
+            && Uri.TryCreate(achievement.IconUrl, UriKind.Absolute, out _))
+        {
+            builder.WithThumbnailUrl(achievement.IconUrl);
         }
 
         return builder.Build();
     }
+
+
 }

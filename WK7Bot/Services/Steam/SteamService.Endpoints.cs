@@ -355,6 +355,8 @@ public partial class SteamService
             });
         }
 
+        await ApplyGlobalPercentagesAsync(results, appId, cancellationToken).ConfigureAwait(false);
+
         return results;
     }
 
@@ -411,7 +413,136 @@ public partial class SteamService
             });
         }
 
+        await ApplyGlobalPercentagesAsync(results, appId, cancellationToken).ConfigureAwait(false);
+
         return results;
     }
 
+    /// <summary>
+    /// Copies the global unlock percentage onto each achievement in place.
+    /// </summary>
+    /// <remarks>
+    /// The player-stats endpoint returns only the caller's own progress, so without this call every
+    /// digest entry reads "Rarity: unknown".
+    /// </remarks>
+    /// <param name="achievements">Achievements to enrich; matched by API name, then by display name.</param>
+    /// <param name="appId">The application identifier.</param>
+    /// <param name="cancellationToken">A token to monitor for cancellation.</param>
+    /// <returns>A task representing the enrichment.</returns>
+    private async Task ApplyGlobalPercentagesAsync(List<SteamAchievement> achievements, uint appId, CancellationToken cancellationToken)
+    {
+        if (achievements.Count == 0)
+        {
+            return;
+        }
+
+        IReadOnlyDictionary<string, double> percentages = await GetGlobalAchievementPercentagesAsync(appId, cancellationToken)
+            .ConfigureAwait(false);
+
+        if (percentages.Count == 0)
+        {
+            return;
+        }
+
+        foreach (SteamAchievement achievement in achievements)
+        {
+            if (achievement.PercentUnlocked > 0)
+            {
+                continue;
+            }
+
+            if (percentages.TryGetValue(achievement.ApiName, out double percent)
+                || percentages.TryGetValue(achievement.Name, out percent))
+            {
+                achievement.PercentUnlocked = percent;
+            }
+        }
+    }
+
+    /// <summary>
+    /// Builds an absolute icon address from a schema entry, which normally holds a bare file name
+    /// but sometimes arrives as a complete URL.
+    /// </summary>
+    /// <param name="appId">The application identifier.</param>
+    /// <param name="icon">The icon field from the game schema.</param>
+    /// <returns>An absolute URL, or an empty string when the schema carried no icon.</returns>
+    internal static string BuildAchievementIconUrl(uint appId, string? icon)
+    {
+        if (string.IsNullOrWhiteSpace(icon))
+        {
+            return string.Empty;
+        }
+
+        return icon.StartsWith("http", StringComparison.OrdinalIgnoreCase)
+            ? icon
+            : $"https://steamcdn-a.akamaihd.net/steamcommunity/public/images/apps/{appId}/{icon}";
+    }
+
+    /// <summary>
+    /// Requests the global unlock percentage of every achievement defined for an app.
+    /// </summary>
+    /// <remarks>
+    /// This lives in its own Steam endpoint. The player-stats endpoint returns only the caller's own
+    /// progress, so without this call every digest entry reads "Rarity: unknown". Results are cached
+    /// per app because the percentages move slowly and the digest checks several games per cycle.
+    /// </remarks>
+    /// <param name="appId">The application identifier.</param>
+    /// <param name="cancellationToken">A token to monitor for cancellation.</param>
+    /// <returns>A map of achievement name to global unlock percentage, empty when unavailable.</returns>
+    private async Task<IReadOnlyDictionary<string, double>> GetGlobalAchievementPercentagesAsync(uint appId, CancellationToken cancellationToken)
+    {
+        string cacheKey = $"steam-global-achievement-percentages-{appId}";
+        if (_cache.TryGetValue<IReadOnlyDictionary<string, double>>(cacheKey, out IReadOnlyDictionary<string, double>? cached) && cached is not null)
+        {
+            return cached;
+        }
+
+        Dictionary<string, double> percentages = new(StringComparer.OrdinalIgnoreCase);
+
+        try
+        {
+            string url = $"https://api.steampowered.com/ISteamUserStats/GetGlobalAchievementPercentagesForApp/v0002/?gameid={appId}&format=json";
+
+            using HttpResponseMessage response = await GetSteamApiWithRetryAsync(url, "GetGlobalAchievementPercentagesForApp", cancellationToken)
+                .ConfigureAwait(false);
+
+            if (!response.IsSuccessStatusCode)
+            {
+                _logger.LogDebug(
+                    "Steam returned {StatusCode} for GetGlobalAchievementPercentagesForApp (AppId: {AppId}); rarity stays unknown.",
+                    response.StatusCode,
+                    appId);
+                return percentages;
+            }
+
+            var options = new JsonSerializerOptions
+            {
+                NumberHandling = JsonNumberHandling.AllowReadingFromString,
+                PropertyNameCaseInsensitive = true
+            };
+
+            SteamGlobalAchievementsResponse? payload = await response.Content
+                .ReadFromJsonAsync<SteamGlobalAchievementsResponse>(options, cancellationToken)
+                .ConfigureAwait(false);
+
+            foreach (SteamGlobalAchievementPercent item in payload?.Data?.Achievements ?? [])
+            {
+                if (!string.IsNullOrWhiteSpace(item.Name) && item.Percent > 0)
+                {
+                    percentages[item.Name] = item.Percent;
+                }
+            }
+
+            _cache.Set(
+                cacheKey,
+                (IReadOnlyDictionary<string, double>)percentages,
+                new MemoryCacheEntryOptions { AbsoluteExpirationRelativeToNow = SchemaCacheLifetime, Size = 1 });
+        }
+        catch (Exception ex) when (ex is HttpRequestException or JsonException or TaskCanceledException or IOException)
+        {
+            _logger.LogDebug(ex, "Could not read global achievement percentages for AppId {AppId}.", appId);
+        }
+
+        return percentages;
+    }
 }
