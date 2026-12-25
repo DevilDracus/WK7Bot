@@ -826,9 +826,10 @@ internal sealed class TestableAchievementsModule : AchievementsModule
 {
     public TestableAchievementsModule(
         ISteamService steamService,
+        IAccountLinkResolver linkResolver,
         IHttpClientFactory httpClientFactory,
         ILogger<AchievementsModule> logger)
-        : base(steamService, httpClientFactory, logger) { }
+        : base(steamService, linkResolver, httpClientFactory, logger) { }
 
     protected override Task RespondAsync(string? text = null, Embed[]? embeds = null, bool isTTS = false, bool ephemeral = false, AllowedMentions? allowedMentions = null, RequestOptions? options = null, MessageComponent? components = null, Embed? embed = null, PollProperties? poll = null, MessageFlags flags = MessageFlags.None) =>
         Task.CompletedTask;
@@ -918,9 +919,10 @@ internal sealed class TestableSteamFriendDigestModule : SteamFriendDigestModule
         SteamFriendDigestBackgroundService backgroundService,
         ISteamService steamService,
         IOptions<Wk7BotOptions> options,
+        IAccountLinkResolver linkResolver,
         FeatureGate featureGate,
         ILogger<SteamFriendDigestModule> logger)
-        : base(backgroundService, steamService, options, featureGate, logger) { }
+        : base(backgroundService, steamService, options, linkResolver, featureGate, logger) { }
 
     protected override Task RespondAsync(string? text = null, Embed[]? embeds = null, bool isTTS = false, bool ephemeral = false, AllowedMentions? allowedMentions = null, RequestOptions? options = null, MessageComponent? components = null, Embed? embed = null, PollProperties? poll = null, MessageFlags flags = MessageFlags.None) =>
         Task.CompletedTask;

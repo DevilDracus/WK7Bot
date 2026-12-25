@@ -109,9 +109,78 @@ public class AccountLinkService : IAccountLinkService
     public async Task<AccountLinkResult> UnlinkAsync(ulong discordUserId, string provider, CancellationToken cancellationToken = default)
     {
         var removed = await _repository.RemoveAsync(discordUserId, provider, cancellationToken).ConfigureAwait(false);
-        return removed
+
+        // The options mapping is the other half of the link: the resolver merges it with the table,
+        // so deleting only the row left the account active everywhere after `/link-remove`.
+        var mappingRemoved = await RemoveMirroredMappingAsync(discordUserId, provider, cancellationToken).ConfigureAwait(false);
+
+        return removed || mappingRemoved
             ? new AccountLinkResult(true, $"Verknüpfung für `{provider}` entfernt.")
             : new AccountLinkResult(false, $"Keine Verknüpfung für `{provider}` gefunden.");
+    }
+
+    /// <summary>
+    /// Removes the mirrored mapping for a user from the add-on options.
+    /// </summary>
+    /// <param name="discordUserId">The Discord user identifier.</param>
+    /// <param name="provider">The provider name (steam or battlenet).</param>
+    /// <param name="cancellationToken">A cancellation token.</param>
+    /// <returns><see langword="true"/> when a mapping was actually removed.</returns>
+    private async Task<bool> RemoveMirroredMappingAsync(ulong discordUserId, string provider, CancellationToken cancellationToken)
+    {
+        string? key = ResolveMappingKey(provider);
+        if (key is null)
+        {
+            return false;
+        }
+
+        var current = await _optionsWriter.ReadCurrentOptionsAsync().ConfigureAwait(false);
+        if (current[key] is not System.Text.Json.Nodes.JsonArray mappings)
+        {
+            return false;
+        }
+
+        var removed = false;
+        for (int index = mappings.Count - 1; index >= 0; index--)
+        {
+            if (mappings[index] is System.Text.Json.Nodes.JsonObject obj
+                && obj["discord_user_id"]?.ToString() == discordUserId.ToString(System.Globalization.CultureInfo.InvariantCulture))
+            {
+                mappings.RemoveAt(index);
+                removed = true;
+            }
+        }
+
+        if (!removed)
+        {
+            return false;
+        }
+
+        await _optionsWriter.MergeAsync(new Dictionary<string, object?>
+        {
+            [key] = JsonSerializer.Deserialize<object>(mappings.ToJsonString())
+        }, cancellationToken).ConfigureAwait(false);
+        return true;
+    }
+
+    /// <summary>
+    /// Maps a provider name to its options array key.
+    /// </summary>
+    /// <param name="provider">The provider name.</param>
+    /// <returns>The options key, or null for an unknown provider.</returns>
+    private static string? ResolveMappingKey(string provider)
+    {
+        if (string.Equals(provider, AccountProviders.Steam, StringComparison.OrdinalIgnoreCase))
+        {
+            return "discord_steam_mappings";
+        }
+
+        if (string.Equals(provider, AccountProviders.BattleNet, StringComparison.OrdinalIgnoreCase))
+        {
+            return "discord_battlenet_mappings";
+        }
+
+        return null;
     }
 
     /// <inheritdoc />
@@ -185,21 +254,26 @@ public class AccountLinkService : IAccountLinkService
 
         var current = await _optionsWriter.ReadCurrentOptionsAsync().ConfigureAwait(false);
         var mappings = current["discord_steam_mappings"]?.AsArray() ?? new System.Text.Json.Nodes.JsonArray();
-        var already = mappings.Any(node =>
-            node is System.Text.Json.Nodes.JsonObject obj &&
-            obj["discord_user_id"]?.GetValue<string>() == discordUserId.ToString());
-        if (!already)
+
+        // Re-linking a different account must replace the mirrored entry; skipping it left the old
+        // Steam ID in the add-on options, which option-only readers then kept using.
+        var existing = mappings
+            .OfType<System.Text.Json.Nodes.JsonObject>()
+            .FirstOrDefault(obj => obj["discord_user_id"]?.ToString() == discordUserId.ToString(System.Globalization.CultureInfo.InvariantCulture));
+
+        if (existing is null)
         {
-            var obj = new System.Text.Json.Nodes.JsonObject
+            existing = new System.Text.Json.Nodes.JsonObject
             {
-                ["discord_user_id"] = discordUserId.ToString(),
-                ["steam_id"] = steamId
+                ["discord_user_id"] = discordUserId.ToString(System.Globalization.CultureInfo.InvariantCulture)
             };
-            if (!string.IsNullOrWhiteSpace(wishlistUrl))
-            {
-                obj["wishlist_url"] = wishlistUrl;
-            }
-            mappings.Add(obj);
+            mappings.Add(existing);
+        }
+
+        existing["steam_id"] = steamId;
+        if (!string.IsNullOrWhiteSpace(wishlistUrl))
+        {
+            existing["wishlist_url"] = wishlistUrl;
         }
 
         await _optionsWriter.MergeAsync(new Dictionary<string, object?>
@@ -224,19 +298,23 @@ public class AccountLinkService : IAccountLinkService
 
         var current = await _optionsWriter.ReadCurrentOptionsAsync().ConfigureAwait(false);
         var mappings = current["discord_battlenet_mappings"]?.AsArray() ?? new System.Text.Json.Nodes.JsonArray();
-        var already = mappings.Any(node =>
-            node is System.Text.Json.Nodes.JsonObject obj &&
-            obj["discord_user_id"]?.GetValue<string>() == discordUserId.ToString());
-        if (!already)
+
+        var existing = mappings
+            .OfType<System.Text.Json.Nodes.JsonObject>()
+            .FirstOrDefault(obj => obj["discord_user_id"]?.ToString() == discordUserId.ToString(System.Globalization.CultureInfo.InvariantCulture));
+
+        if (existing is null)
         {
-            mappings.Add(new System.Text.Json.Nodes.JsonObject
+            existing = new System.Text.Json.Nodes.JsonObject
             {
-                ["discord_user_id"] = discordUserId.ToString(),
-                ["refresh_token"] = refreshToken,
-                ["region"] = region,
-                ["battle_tag"] = battleTag
-            });
+                ["discord_user_id"] = discordUserId.ToString(System.Globalization.CultureInfo.InvariantCulture)
+            };
+            mappings.Add(existing);
         }
+
+        existing["refresh_token"] = refreshToken;
+        existing["region"] = region;
+        existing["battle_tag"] = battleTag;
 
         await _optionsWriter.MergeAsync(new Dictionary<string, object?>
         {

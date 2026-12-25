@@ -16,6 +16,7 @@ public class SteamFriendDigestModule : BotModuleBase
     private readonly SteamFriendDigestBackgroundService _backgroundService;
     private readonly ISteamService _steamService;
     private readonly Wk7BotOptions _options;
+    private readonly IAccountLinkResolver _linkResolver;
     private readonly FeatureGate _featureGate;
     private readonly ILogger<SteamFriendDigestModule> _logger;
 
@@ -27,12 +28,14 @@ public class SteamFriendDigestModule : BotModuleBase
         SteamFriendDigestBackgroundService backgroundService,
         ISteamService steamService,
         IOptions<Wk7BotOptions> options,
+        IAccountLinkResolver linkResolver,
         FeatureGate featureGate,
         ILogger<SteamFriendDigestModule> logger)
     {
         _backgroundService = backgroundService ?? throw new ArgumentNullException(nameof(backgroundService));
         _steamService = steamService ?? throw new ArgumentNullException(nameof(steamService));
         _options = options?.Value ?? throw new ArgumentNullException(nameof(options));
+        _linkResolver = linkResolver ?? throw new ArgumentNullException(nameof(linkResolver));
         _featureGate = featureGate ?? throw new ArgumentNullException(nameof(featureGate));
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
     }
@@ -55,9 +58,12 @@ public class SteamFriendDigestModule : BotModuleBase
             return;
         }
 
-        var steamIds = _options.DiscordSteamMappings
-            .Select(m => m.SteamId)
+        // Same merged view as the digest itself: options mappings plus /link-steam links.
+        var links = await _linkResolver.GetSteamLinksAsync().ConfigureAwait(false);
+        var steamIds = links
+            .Select(l => l.SteamId)
             .Where(id => !string.IsNullOrWhiteSpace(id))
+            .Distinct(StringComparer.Ordinal)
             .ToList();
 
         if (steamIds.Count == 0)

@@ -91,7 +91,7 @@ public class AccountLinkResolver : IAccountLinkResolver
         {
             if (ulong.TryParse(mapping.DiscordUserId, out var id) && !string.IsNullOrWhiteSpace(mapping.SteamId))
             {
-                steamMerged[id] = (mapping.SteamId, null);
+                steamMerged[id] = (mapping.SteamId, mapping.WishlistUrl);
             }
         }
 

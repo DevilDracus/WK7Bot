@@ -22,6 +22,7 @@ public class SteamFriendDigestBackgroundServiceTests
             discordClient ?? new Mock<DiscordSocketClient>().Object,
             steamService ?? Mock.Of<ISteamService>(),
             Mock.Of<IFeatureHealthTracker>(),
+            Mock.Of<Microsoft.Extensions.DependencyInjection.IServiceScopeFactory>(),
             new FeatureGate(OptionsFactory.Create(new Wk7BotOptions())),
             OptionsFactory.Create(new Wk7BotOptions
             {

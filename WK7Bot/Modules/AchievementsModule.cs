@@ -3,6 +3,7 @@ namespace WK7Bot.Modules;
 using Discord;
 using Discord.Interactions;
 using Microsoft.Extensions.Logging;
+using WK7Bot.Services;
 using WK7Bot.Services.Interfaces;
 
 /// <summary>
@@ -26,6 +27,7 @@ public class AchievementsModule : BotModuleBase
     private static readonly TimeSpan StoreSearchTimeout = TimeSpan.FromSeconds(15);
 
     private readonly ISteamService _steamService;
+    private readonly IAccountLinkResolver _linkResolver;
     private readonly IHttpClientFactory _httpClientFactory;
     private readonly ILogger<AchievementsModule> _logger;
 
@@ -35,10 +37,12 @@ public class AchievementsModule : BotModuleBase
     /// <summary>Initializes a new instance of the <see cref="AchievementsModule"/> class.</summary>
     public AchievementsModule(
         ISteamService steamService,
+        IAccountLinkResolver linkResolver,
         IHttpClientFactory httpClientFactory,
         ILogger<AchievementsModule> logger)
     {
         _steamService = steamService ?? throw new ArgumentNullException(nameof(steamService));
+        _linkResolver = linkResolver ?? throw new ArgumentNullException(nameof(linkResolver));
         _httpClientFactory = httpClientFactory ?? throw new ArgumentNullException(nameof(httpClientFactory));
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
     }
@@ -50,7 +54,7 @@ public class AchievementsModule : BotModuleBase
     {
         await DeferAsync(ephemeral: true).ConfigureAwait(false);
 
-        var steamId = _steamService.GetSteamIdForDiscordUser(Context.User.Id.ToString());
+        string? steamId = await _linkResolver.GetSteamIdAsync(Context.User.Id).ConfigureAwait(false);
         if (string.IsNullOrWhiteSpace(steamId))
         {
             await FollowupAsync("❌ Du hast keinen Steam-Account verknüpft. Nutze `/link-steam`.", ephemeral: true).ConfigureAwait(false);

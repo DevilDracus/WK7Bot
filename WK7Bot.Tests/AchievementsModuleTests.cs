@@ -20,8 +20,8 @@ public class AchievementsModuleTests
         public List<string> Followups { get; } = new();
         public Embed? LastEmbed { get; private set; }
 
-        public TestAchievementsModule(ISteamService steamService, IHttpClientFactory httpClientFactory)
-            : base(steamService, httpClientFactory, NullLogger<AchievementsModule>.Instance)
+        public TestAchievementsModule(ISteamService steamService, IAccountLinkResolver linkResolver, IHttpClientFactory httpClientFactory)
+            : base(steamService, linkResolver, httpClientFactory, NullLogger<AchievementsModule>.Instance)
         {
         }
 
@@ -68,7 +68,14 @@ public class AchievementsModuleTests
 
     private static TestAchievementsModule CreateModule(Mock<ISteamService> steamService, IHttpClientFactory? httpFactory = null, ulong userId = 11)
     {
-        var module = new TestAchievementsModule(steamService.Object, httpFactory ?? Mock.Of<IHttpClientFactory>());
+        // The module asks the shared link resolver; feed it the same id the test configured on the
+        // old options-only service lookup, so each case keeps its meaning.
+        var linkResolver = new Mock<IAccountLinkResolver>();
+        linkResolver
+            .Setup(r => r.GetSteamIdAsync(It.IsAny<ulong>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((ulong id, CancellationToken _) => steamService.Object.GetSteamIdForDiscordUser(id.ToString()));
+
+        var module = new TestAchievementsModule(steamService.Object, linkResolver.Object, httpFactory ?? Mock.Of<IHttpClientFactory>());
         var context = DiscordTestDoubles.CreateContext();
         DiscordTestDoubles.SetUser(context, "Tester", userId);
         ((IInteractionModuleBase)module).SetContext(context);
@@ -80,9 +87,11 @@ public class AchievementsModuleTests
     {
         var steam = new Mock<ISteamService>().Object;
         var factory = new Mock<IHttpClientFactory>().Object;
-        Assert.Throws<ArgumentNullException>(() => new AchievementsModule(null!, factory, NullLogger<AchievementsModule>.Instance));
-        Assert.Throws<ArgumentNullException>(() => new AchievementsModule(steam, null!, NullLogger<AchievementsModule>.Instance));
-        Assert.Throws<ArgumentNullException>(() => new AchievementsModule(steam, factory, null!));
+        var resolver = new Mock<IAccountLinkResolver>().Object;
+        Assert.Throws<ArgumentNullException>(() => new AchievementsModule(null!, resolver, factory, NullLogger<AchievementsModule>.Instance));
+        Assert.Throws<ArgumentNullException>(() => new AchievementsModule(steam, null!, factory, NullLogger<AchievementsModule>.Instance));
+        Assert.Throws<ArgumentNullException>(() => new AchievementsModule(steam, resolver, null!, NullLogger<AchievementsModule>.Instance));
+        Assert.Throws<ArgumentNullException>(() => new AchievementsModule(steam, resolver, factory, null!));
     }
 
     [Fact]

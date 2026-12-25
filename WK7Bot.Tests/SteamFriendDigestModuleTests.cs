@@ -27,8 +27,9 @@ public class SteamFriendDigestModuleTests
             SteamFriendDigestBackgroundService backgroundService,
             ISteamService steamService,
             IOptions<Wk7BotOptions> options,
+            IAccountLinkResolver linkResolver,
             FeatureGate featureGate)
-            : base(backgroundService, steamService, options, featureGate, NullLogger<SteamFriendDigestModule>.Instance) { }
+            : base(backgroundService, steamService, options, linkResolver, featureGate, NullLogger<SteamFriendDigestModule>.Instance) { }
 
         protected override Task DeferAsync(bool ephemeral, RequestOptions options)
         {
@@ -79,11 +80,22 @@ public class SteamFriendDigestModuleTests
             DiscordTestDoubles.CreateClient(),
             svc,
             new FeatureHealthTracker(),
+            Mock.Of<Microsoft.Extensions.DependencyInjection.IServiceScopeFactory>(),
             featureGate,
             Microsoft.Extensions.Options.Options.Create(opts),
             NullLogger<SteamFriendDigestBackgroundService>.Instance);
 
-        var module = new TestModule(bg, svc, Microsoft.Extensions.Options.Options.Create(opts), featureGate);
+        var linkResolver = new Mock<IAccountLinkResolver>();
+        linkResolver
+            .Setup(r => r.GetSteamLinksAsync(It.IsAny<CancellationToken>()))
+            .ReturnsAsync(opts.DiscordSteamMappings
+                .Where(m => !string.IsNullOrWhiteSpace(m.SteamId))
+                .Select(m => new SteamAccountLink(
+                    ulong.TryParse(m.DiscordUserId, out ulong id) ? id : 0UL,
+                    m.SteamId))
+                .ToList());
+
+        var module = new TestModule(bg, svc, Microsoft.Extensions.Options.Options.Create(opts), linkResolver.Object, featureGate);
         var context = DiscordTestDoubles.CreateContext();
         DiscordTestDoubles.SetUser(context, "tester");
         ((IInteractionModuleBase)module).SetContext(context);

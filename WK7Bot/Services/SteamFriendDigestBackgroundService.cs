@@ -2,6 +2,7 @@ namespace WK7Bot.Services;
 
 using Discord;
 using Discord.WebSocket;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 using WK7Bot.Core.Utilities;
 using WK7Bot.Models;
@@ -17,6 +18,7 @@ public class SteamFriendDigestBackgroundService : BackgroundService
     private readonly DiscordSocketClient _discordClient;
     private readonly ISteamService _steamService;
     private readonly IFeatureHealthTracker _health;
+    private readonly IServiceScopeFactory _scopeFactory;
     private readonly FeatureGate _featureGate;
     private readonly Wk7BotOptions _options;
     private readonly ILogger<SteamFriendDigestBackgroundService> _logger;
@@ -46,6 +48,7 @@ public class SteamFriendDigestBackgroundService : BackgroundService
         DiscordSocketClient discordClient,
         ISteamService steamService,
         IFeatureHealthTracker health,
+        IServiceScopeFactory scopeFactory,
         FeatureGate featureGate,
         IOptions<Wk7BotOptions> options,
         ILogger<SteamFriendDigestBackgroundService> logger)
@@ -53,6 +56,7 @@ public class SteamFriendDigestBackgroundService : BackgroundService
         _discordClient = discordClient ?? throw new ArgumentNullException(nameof(discordClient));
         _steamService = steamService ?? throw new ArgumentNullException(nameof(steamService));
         _health = health ?? throw new ArgumentNullException(nameof(health));
+        _scopeFactory = scopeFactory ?? throw new ArgumentNullException(nameof(scopeFactory));
         _featureGate = featureGate ?? throw new ArgumentNullException(nameof(featureGate));
         _options = options?.Value ?? throw new ArgumentNullException(nameof(options));
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
@@ -73,24 +77,19 @@ public class SteamFriendDigestBackgroundService : BackgroundService
             return;
         }
 
-        var steamIds = _options.DiscordSteamMappings
-            .Select(m => m.SteamId)
-            .Where(id => !string.IsNullOrWhiteSpace(id))
-            .ToList();
-
-        if (steamIds.Count == 0)
-        {
-            _logger.LogInformation("No Discord-Steam mappings configured; Steam friend digest will remain idle.");
-            return;
-        }
-
-        _logger.LogInformation(
-            "Starting Steam Friend Digest Background Service with {Count} mapped Steam ID(s).",
-            steamIds.Count);
+        _logger.LogInformation("Starting Steam Friend Digest Background Service.");
 
         await BackgroundServiceResilience.RunWithResilienceAsync(
             async ct =>
             {
+                // Resolved every tick through the shared resolver: option mappings and runtime
+                // /link-steam links both count, and a link added after start-up still lands.
+                List<string> steamIds = await ResolveSteamIdsAsync(ct).ConfigureAwait(false);
+                if (steamIds.Count == 0)
+                {
+                    return;
+                }
+
                 await MaybePostAsync(steamIds, ct).ConfigureAwait(false);
             },
             FeatureKeys.SteamFriendDigest,
@@ -98,6 +97,19 @@ public class SteamFriendDigestBackgroundService : BackgroundService
             _logger,
             TimeSpan.FromMinutes(1),
             stoppingToken: stoppingToken).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Returns the Steam IDs of every account linked through options or the runtime link table.
+    /// </summary>
+    /// <param name="cancellationToken">A cancellation token.</param>
+    /// <returns>The merged Steam IDs.</returns>
+    private async Task<List<string>> ResolveSteamIdsAsync(CancellationToken cancellationToken)
+    {
+        using var scope = _scopeFactory.CreateScope();
+        var resolver = scope.ServiceProvider.GetRequiredService<IAccountLinkResolver>();
+        IReadOnlyList<SteamAccountLink> links = await resolver.GetSteamLinksAsync(cancellationToken).ConfigureAwait(false);
+        return links.Select(link => link.SteamId).Where(id => !string.IsNullOrWhiteSpace(id)).Distinct(StringComparer.Ordinal).ToList();
     }
 
     /// <summary>Posts the digest when the configured weekday/time matches and it has not run this week.</summary>
@@ -126,7 +138,14 @@ public class SteamFriendDigestBackgroundService : BackgroundService
             }
         }
 
-        await BuildAndPostDigestAsync(steamIds, cancellationToken).ConfigureAwait(false);
+        bool posted = await BuildAndPostDigestAsync(steamIds, cancellationToken).ConfigureAwait(false);
+
+        // Only a delivered digest consumes the week; an empty API answer or a failed send is retried.
+        if (!posted)
+        {
+            return;
+        }
+
         lock (_lastPostedLock)
         {
             _lastPostedWeek = week;
@@ -136,14 +155,16 @@ public class SteamFriendDigestBackgroundService : BackgroundService
     /// <summary>
     /// Fetches Steam activity for the mapped users and posts the digest to the configured channel.
     /// </summary>
-    internal async Task BuildAndPostDigestAsync(List<string> steamIds, CancellationToken cancellationToken)
+    internal async Task<bool> BuildAndPostDigestAsync(List<string> steamIds, CancellationToken cancellationToken)
     {
         var activities = await _steamService.GetUserActivitiesAsync(steamIds, cancellationToken).ConfigureAwait(false);
         if (activities.Count == 0)
         {
             _logger.LogWarning("No Steam activity data returned; skipping digest.");
-            return;
+            return false;
         }
+
+        bool posted = false;
 
         var targetGuildIds = AutomaticTargetResolver.Resolve(
             _options.Servers,
@@ -174,6 +195,7 @@ public class SteamFriendDigestBackgroundService : BackgroundService
             try
             {
                 await channel.SendMessageAsync(embed: embed).ConfigureAwait(false);
+                posted = true;
                 _logger.LogInformation("Posted Steam friend digest to {ChannelName}.", _options.SteamFriendDigestChannelName);
             }
             catch (Exception ex)
@@ -181,6 +203,8 @@ public class SteamFriendDigestBackgroundService : BackgroundService
                 _logger.LogError(ex, "Failed to post Steam friend digest to {ChannelName}.", _options.SteamFriendDigestChannelName);
             }
         }
+
+        return posted;
     }
 
     /// <summary>Builds the Discord embed for the Steam friend digest.</summary>
