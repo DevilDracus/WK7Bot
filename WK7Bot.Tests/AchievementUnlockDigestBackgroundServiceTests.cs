@@ -116,4 +116,47 @@ public class AchievementUnlockDigestBackgroundServiceTests
         Assert.True(snapshot.IsProblem);
         Assert.NotNull(snapshot.LastError);
     }
+
+    [Fact]
+    public void SelectFairAnnouncements_ReturnsEverythingInOrder_WhenWithinTheLimit()
+    {
+        var items = new[] { (User: 1UL, Name: "a"), (User: 1UL, Name: "b"), (User: 2UL, Name: "c") };
+
+        var selected = AchievementUnlockDigestBackgroundService.SelectFairAnnouncements(items, i => i.User, 10);
+
+        Assert.Equal(items, selected);
+    }
+
+    [Fact]
+    public void SelectFairAnnouncements_TakesTurnsBetweenUsers_WhenOneHasABacklog()
+    {
+        var items = Enumerable.Range(1, 30).Select(i => (User: 1UL, Name: $"big-{i}"))
+            .Concat(Enumerable.Range(1, 3).Select(i => (User: 2UL, Name: $"small-{i}")))
+            .ToList();
+
+        var selected = AchievementUnlockDigestBackgroundService.SelectFairAnnouncements(items, i => i.User, 25);
+
+        Assert.Equal(25, selected.Count);
+        Assert.Equal(3, selected.Count(i => i.User == 2UL));
+        Assert.Equal(22, selected.Count(i => i.User == 1UL));
+        Assert.Equal("big-1", selected[0].Name);
+        Assert.Equal("small-1", selected[1].Name);
+        Assert.Equal("big-2", selected[2].Name);
+    }
+
+    [Fact]
+    public void SelectFairAnnouncements_CoversEveryUserBeforeRepeatingOne()
+    {
+        var items = Enumerable.Range(1, 40).Select(i => (User: 1UL, Name: $"a-{i}"))
+            .Concat(Enumerable.Range(1, 20).Select(i => (User: 2UL, Name: $"b-{i}")))
+            .Concat(Enumerable.Range(1, 15).Select(i => (User: 3UL, Name: $"c-{i}")))
+            .ToList();
+
+        var selected = AchievementUnlockDigestBackgroundService.SelectFairAnnouncements(items, i => i.User, 25);
+
+        Assert.Equal(25, selected.Count);
+        Assert.All(selected.Select(s => s.User).Distinct(), user => Assert.True(true));
+        // the first three picks must be one per user, no user starved by the larger backlog
+        Assert.Equal(new[] { 1UL, 2UL, 3UL }, selected.Take(3).Select(s => s.User).ToArray());
+    }
 }

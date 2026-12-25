@@ -97,26 +97,25 @@ public class AchievementUnlockDigestBackgroundService : BackgroundService
         }
 
         using var scope = _scopeFactory.CreateScope();
-        var linkRepository = scope.ServiceProvider.GetRequiredService<IUserAccountLinkRepository>();
         var baselineRepository = scope.ServiceProvider.GetRequiredService<ISteamAchievementBaselineRepository>();
+        var linkResolver = scope.ServiceProvider.GetRequiredService<IAccountLinkResolver>();
 
-        var links = await linkRepository.GetAllAsync(cancellationToken).ConfigureAwait(false);
-        var steamLinks = links
-            .Where(l => string.Equals(l.Provider, AccountProviders.Steam, StringComparison.OrdinalIgnoreCase)
-                        && !string.IsNullOrWhiteSpace(l.ExternalId))
-            .ToList();
+        // The resolver merges discord_steam_mappings from the add-on options with the runtime links
+        // written by /link-steam. Reading the link table alone (as this service used to) ignored
+        // every account that was mapped in the options, so only self-linked users got a digest.
+        var steamLinks = await linkResolver.GetSteamLinksAsync(cancellationToken).ConfigureAwait(false);
 
         if (steamLinks.Count == 0)
         {
-            _logger.LogDebug("No linked Steam users found; skipping achievement unlock digest.");
+            _logger.LogDebug("No Steam accounts found in options or links; skipping achievement unlock digest.");
             return;
         }
 
-        List<(string GameName, SteamAchievement Achievement, ulong DiscordUserId)> newAchievements = [];
+        List<PendingUnlock> pending = [];
 
         foreach (var link in steamLinks)
         {
-            var steamId = link.ExternalId;
+            var steamId = link.SteamId;
             IReadOnlyList<(uint AppId, string Name)> ownedGames;
             try
             {
@@ -125,6 +124,16 @@ public class AchievementUnlockDigestBackgroundService : BackgroundService
             catch (Exception ex)
             {
                 _logger.LogWarning(ex, "Failed to fetch owned games for Steam ID {SteamId}.", steamId);
+                continue;
+            }
+
+            if (ownedGames.Count == 0)
+            {
+                // Steam answers with an empty list when a profile's game details are private, so
+                // this is the first place to look when a linked user never appears in the digest.
+                _logger.LogDebug(
+                    "Steam returned no owned games for Steam ID {SteamId}; game details may be private.",
+                    steamId);
                 continue;
             }
 
@@ -149,10 +158,15 @@ public class AchievementUnlockDigestBackgroundService : BackgroundService
                 var baselineRows = await baselineRepository
                     .GetBaselineAsync(link.DiscordUserId, steamId, game.AppId, cancellationToken: cancellationToken)
                     .ConfigureAwait(false);
-                var baselineByApi = baselineRows.ToDictionary(b => b.ApiName, StringComparer.OrdinalIgnoreCase);
+                // GroupBy rather than ToDictionary: a duplicate row would throw and abort the whole
+                // pass, silencing every user after this one.
+                var baselineByApi = baselineRows
+                    .GroupBy(b => b.ApiName, StringComparer.OrdinalIgnoreCase)
+                    .ToDictionary(g => g.Key, g => g.First(), StringComparer.OrdinalIgnoreCase);
 
                 var now = DateTime.UtcNow;
-                List<SteamAchievementBaseline> toUpsert = [];
+                List<SteamAchievementBaseline> knownRows = [];
+                var gameName = string.IsNullOrWhiteSpace(game.Name) ? $"App {game.AppId}" : game.Name;
 
                 foreach (var achievement in achievements)
                 {
@@ -161,36 +175,42 @@ public class AchievementUnlockDigestBackgroundService : BackgroundService
 
                     if (isNew)
                     {
-                        newAchievements.Add((string.IsNullOrWhiteSpace(game.Name) ? $"App {game.AppId}" : game.Name, achievement, link.DiscordUserId));
+                        // Deliberately not written to the baseline yet: the row is created only once
+                        // the unlock has actually been posted. Writing it here marked everything
+                        // beyond the per-cycle cap as seen and dropped it for good.
+                        pending.Add(new PendingUnlock(link.DiscordUserId, steamId, game.AppId, gameName, achievement));
                     }
-
-                    toUpsert.Add(new SteamAchievementBaseline
+                    else
                     {
-                        DiscordUserId = link.DiscordUserId,
-                        SteamId = steamId,
-                        AppId = game.AppId,
-                        ApiName = achievement.ApiName,
-                        Achieved = true,
-                        UnlockTime = achievement.UnlockTime?.UtcDateTime,
-                        LastChecked = now
-                    });
+                        // Already announced earlier: only the freshness stamp and unlock time move.
+                        knownRows.Add(new SteamAchievementBaseline
+                        {
+                            DiscordUserId = link.DiscordUserId,
+                            SteamId = steamId,
+                            AppId = game.AppId,
+                            ApiName = achievement.ApiName,
+                            Achieved = true,
+                            UnlockTime = achievement.UnlockTime?.UtcDateTime ?? existing!.UnlockTime,
+                            LastChecked = now
+                        });
+                    }
                 }
 
-                if (toUpsert.Count > 0)
+                if (knownRows.Count > 0)
                 {
                     try
                     {
-                        await baselineRepository.UpsertManyAsync(toUpsert, cancellationToken).ConfigureAwait(false);
+                        await baselineRepository.UpsertManyAsync(knownRows, cancellationToken).ConfigureAwait(false);
                     }
                     catch (Exception ex)
                     {
-                        _logger.LogWarning(ex, "Failed to upsert achievement baseline for AppId {AppId}.", game.AppId);
+                        _logger.LogWarning(ex, "Failed to refresh achievement baseline for AppId {AppId}.", game.AppId);
                     }
                 }
             }
         }
 
-        if (newAchievements.Count == 0)
+        if (pending.Count == 0)
         {
             _logger.LogDebug("No new achievement unlocks detected.");
             return;
@@ -201,24 +221,143 @@ public class AchievementUnlockDigestBackgroundService : BackgroundService
             return;
         }
 
+        _logger.LogDebug(
+            "Pending achievement unlocks by user: {Breakdown}",
+            string.Join(", ", pending.GroupBy(p => p.DiscordUserId).Select(g => $"{g.Key}:{g.Count()}")));
+
+        List<PendingUnlock> selected = SelectFairAnnouncements(pending, item => item.DiscordUserId, MaxAchievementsPerDigest);
+
         try
         {
             int posted = 0;
 
-            foreach (var chunk in newAchievements.Take(MaxAchievementsPerDigest).Chunk(EmbedsPerMessage))
+            foreach (var chunk in selected.Chunk(EmbedsPerMessage))
             {
                 var embeds = chunk.Select(BuildAchievementEmbed).ToArray();
                 await channel.SendMessageAsync(embeds: embeds).ConfigureAwait(false);
                 posted += embeds.Length;
             }
 
-            _logger.LogInformation("Posted {Count} new achievement unlock(s) to {Channel}.", posted, channel.Name);
+            _logger.LogInformation(
+                "Posted {Count} new achievement unlock(s) to {Channel} ({Pending} pending before the cap).",
+                posted,
+                channel.Name,
+                pending.Count);
         }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "Failed to post achievement unlock digest to {Channel}.", channel.Name);
+            _logger.LogError(ex, "Failed to post achievement unlock digest to {Channel}; unlocks stay pending for the next cycle.", channel.Name);
+            return;
+        }
+
+        // Only what was actually announced becomes baseline. Pending unlocks beyond the cap are not
+        // written, so the next cycle announces them instead of losing them.
+        foreach (var group in selected.GroupBy(item => (item.DiscordUserId, item.SteamId, item.AppId)))
+        {
+            List<SteamAchievementBaseline> rows = group
+                .Select(item => new SteamAchievementBaseline
+                {
+                    DiscordUserId = item.DiscordUserId,
+                    SteamId = item.SteamId,
+                    AppId = item.AppId,
+                    ApiName = item.Achievement.ApiName,
+                    Achieved = true,
+                    UnlockTime = item.Achievement.UnlockTime?.UtcDateTime,
+                    LastChecked = DateTime.UtcNow
+                })
+                .ToList();
+
+            try
+            {
+                await baselineRepository.UpsertManyAsync(rows, cancellationToken).ConfigureAwait(false);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "Failed to store achievement baseline for AppId {AppId}.", group.Key.AppId);
+            }
         }
     }
+
+    /// <summary>
+    /// Picks at most <paramref name="limit"/> unlocks, taking turns across users so one account
+    /// with a large backlog cannot push everybody else out of the digest.
+    /// </summary>
+    /// <typeparam name="T">The unlock entry type.</typeparam>
+    /// <param name="items">All pending unlocks in the order they were discovered.</param>
+    /// <param name="userSelector">Selects the Discord user each entry belongs to.</param>
+    /// <param name="limit">Maximum entries to announce in this cycle.</param>
+    /// <returns>The selected entries, in round-robin order.</returns>
+    internal static List<T> SelectFairAnnouncements<T>(
+        IReadOnlyList<T> items,
+        Func<T, ulong> userSelector,
+        int limit)
+    {
+        if (items.Count <= limit)
+        {
+            return [.. items];
+        }
+
+        List<Queue<T>> queues = [];
+        Dictionary<ulong, Queue<T>> byUser = [];
+
+        foreach (T item in items)
+        {
+            ulong user = userSelector(item);
+            if (!byUser.TryGetValue(user, out Queue<T>? queue))
+            {
+                queue = new Queue<T>();
+                byUser[user] = queue;
+                queues.Add(queue);
+            }
+
+            queue.Enqueue(item);
+        }
+
+        List<T> selected = new(limit);
+
+        while (selected.Count < limit)
+        {
+            bool anyLeft = false;
+
+            foreach (Queue<T> queue in queues)
+            {
+                if (queue.Count == 0)
+                {
+                    continue;
+                }
+
+                selected.Add(queue.Dequeue());
+                anyLeft = true;
+
+                if (selected.Count == limit)
+                {
+                    break;
+                }
+            }
+
+            if (!anyLeft)
+            {
+                break;
+            }
+        }
+
+        return selected;
+    }
+
+    /// <summary>
+    /// An unlock discovered in this pass that has not been announced yet.
+    /// </summary>
+    /// <param name="DiscordUserId">The Discord user who owns the linked account.</param>
+    /// <param name="SteamId">The Steam identifier the achievements were fetched for.</param>
+    /// <param name="AppId">The Steam application identifier.</param>
+    /// <param name="GameName">The display name of the game.</param>
+    /// <param name="Achievement">The unlocked achievement.</param>
+    private sealed record PendingUnlock(
+        ulong DiscordUserId,
+        string SteamId,
+        uint AppId,
+        string GameName,
+        SteamAchievement Achievement);
 
     /// <summary>
     /// Builds one embed per achievement so each entry can carry its own icon as a thumbnail.
@@ -229,7 +368,7 @@ public class AchievementUnlockDigestBackgroundService : BackgroundService
     /// </remarks>
     /// <param name="item">The unlocked achievement, its game, and the Discord user who unlocked it.</param>
     /// <returns>A ready-to-send embed.</returns>
-    private static Embed BuildAchievementEmbed((string GameName, SteamAchievement Achievement, ulong DiscordUserId) item)
+    private static Embed BuildAchievementEmbed(PendingUnlock item)
     {
         var achievement = item.Achievement;
 

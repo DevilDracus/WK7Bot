@@ -59,8 +59,17 @@ public class SteamAchievementBaselineRepository : ISteamAchievementBaselineRepos
         await using var context = await _dbContextFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
 
         var updated = 0;
+        HashSet<(ulong User, string SteamId, uint AppId, string ApiName)> seen = [];
+
         foreach (var baseline in list)
         {
+            // A batch can repeat a key (display names are not unique in the fallback path); a second
+            // insert would hit the unique index and roll back the whole batch.
+            if (!seen.Add((baseline.DiscordUserId, baseline.SteamId, baseline.AppId, baseline.ApiName)))
+            {
+                continue;
+            }
+
             var existing = await context.SteamAchievementBaselines
                 .FirstOrDefaultAsync(b => b.DiscordUserId == baseline.DiscordUserId
                     && b.SteamId == baseline.SteamId
