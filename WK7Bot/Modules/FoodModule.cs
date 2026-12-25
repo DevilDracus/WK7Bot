@@ -53,6 +53,7 @@ public class FoodModule : BotModuleBase
     /// <param name="recipeSearchService">The web recipe search service instance.</param>
     /// <param name="openFoodFactsService">The Open Food Facts lookup service instance.</param>
     /// <param name="rateLimiter">The command rate limiter.</param>
+    /// <param name="options">The strongly-typed application options.</param>
     /// <param name="logger">The logger instance.</param>
     /// <param name="randomSource">The randomness used to pick seasonal terms; defaults to <see cref="SystemRandomSource"/>.</param>
     public FoodModule(

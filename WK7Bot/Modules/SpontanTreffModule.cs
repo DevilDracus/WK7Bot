@@ -37,6 +37,7 @@ public class SpontanTreffModule : BotModuleBase
     /// </summary>
     /// <param name="repository">The repository used for meetup and answer persistence.</param>
     /// <param name="scheduledEventService">The service that creates the native Discord event for the meetup.</param>
+    /// <param name="options">The strongly-typed application options.</param>
     /// <param name="logger">The logger instance.</param>
     public SpontanTreffModule(
         ISpontanTreffRepository repository,

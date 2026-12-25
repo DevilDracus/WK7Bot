@@ -25,6 +25,7 @@ public class WeekendDigestDispatcher
     /// </summary>
     /// <param name="discordClient">The connected Discord socket client.</param>
     /// <param name="scheduledEventService">The service that creates the native Discord event for the digest.</param>
+    /// <param name="options">The strongly-typed application options.</param>
     /// <param name="logger">Logger for dispatch diagnostics.</param>
     public WeekendDigestDispatcher(
         DiscordSocketClient discordClient,
