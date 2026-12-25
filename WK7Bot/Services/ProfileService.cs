@@ -112,7 +112,7 @@ public class ProfileService : IProfileService
         BattleNetUserData? data;
         try
         {
-            data = await _battleNetService.GetBattleNetUserDataAsync(link.RefreshToken, cancellationToken).ConfigureAwait(false);
+            data = await _battleNetService.GetBattleNetUserDataAsync(link.RefreshToken, link.Region, cancellationToken).ConfigureAwait(false);
         }
         catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
         {

@@ -104,6 +104,47 @@ public class XpRepository : IXpRepository
     }
 
     /// <inheritdoc />
+    public async Task<XpProfile?> AddXpAtomicAsync(ulong discordUserId, ulong guildId, int amount, DateTime timestamp, int voiceMinutes = 0, CancellationToken cancellationToken = default)
+    {
+        await using var context = await _dbContextFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
+
+        var updated = await context.Set<XpProfile>()
+            .Where(p => p.DiscordUserId == discordUserId && p.GuildId == guildId)
+            .ExecuteUpdateAsync(setters => setters
+                .SetProperty(p => p.Xp, p => p.Xp + amount)
+                .SetProperty(p => p.VoiceMinutes, p => p.VoiceMinutes + voiceMinutes)
+                .SetProperty(p => p.LastXpAt, timestamp), cancellationToken)
+            .ConfigureAwait(false);
+
+        if (updated == 0)
+        {
+            var created = new XpProfile { DiscordUserId = discordUserId, GuildId = guildId, Xp = amount, VoiceMinutes = voiceMinutes, LastXpAt = timestamp };
+            context.Set<XpProfile>().Add(created);
+            try
+            {
+                await context.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+            }
+            catch (DbUpdateException)
+            {
+                // Another writer inserted the row first; fall back to the in-database increment.
+                context.ChangeTracker.Clear();
+                await context.Set<XpProfile>()
+                    .Where(p => p.DiscordUserId == discordUserId && p.GuildId == guildId)
+                    .ExecuteUpdateAsync(setters => setters
+                        .SetProperty(p => p.Xp, p => p.Xp + amount)
+                        .SetProperty(p => p.VoiceMinutes, p => p.VoiceMinutes + voiceMinutes)
+                        .SetProperty(p => p.LastXpAt, timestamp), cancellationToken)
+                    .ConfigureAwait(false);
+            }
+        }
+
+        return await context.Set<XpProfile>()
+            .AsNoTracking()
+            .FirstOrDefaultAsync(p => p.DiscordUserId == discordUserId && p.GuildId == guildId, cancellationToken)
+            .ConfigureAwait(false);
+    }
+
+    /// <inheritdoc />
     public async Task AddXpAsync(ulong discordUserId, ulong guildId, int amount, CancellationToken cancellationToken = default)
     {
         await using var context = await _dbContextFactory.CreateDbContextAsync(cancellationToken);

@@ -74,7 +74,7 @@ public sealed class BotStatusMqttService : BackgroundService
     /// <returns>A task representing the background execution lifecycle.</returns>
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        if (!_options.Features.MqttBotStatusEnabled)
+        if (!_featureGate.IsEnabled(FeatureKeys.MqttBotStatus))
         {
             _logger.LogInformation("MQTT bot status service is disabled via feature options.");
             return;
@@ -118,7 +118,7 @@ public sealed class BotStatusMqttService : BackgroundService
     {
         _coordinator.ConnectionEstablishedAsync -= OnMqttConnectionEstablishedAsync;
 
-        if (_options.Features.MqttBotStatusEnabled)
+        if (_featureGate.IsEnabled(FeatureKeys.MqttBotStatus))
         {
             try
             {

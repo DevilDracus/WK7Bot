@@ -23,6 +23,7 @@ using WK7Bot.Services.Interfaces;
 /// </summary>
 public class DiscordPresenceMqttService : BackgroundService
 {
+    private readonly FeatureGate? _featureGate;
     private readonly DiscordSocketClient _discordClient;
     private readonly IMqttClient _mqttClient;
     private readonly MqttConnectionCoordinator _coordinator;
@@ -65,6 +66,7 @@ public class DiscordPresenceMqttService : BackgroundService
     /// <param name="options">The strongly-typed application configuration options.</param>
     /// <param name="health">The feature health tracker recording sweep outcomes.</param>
     /// <param name="logger">The logging service instance for operational diagnostics.</param>
+    /// <param name="featureGate">Optional feature gate; runtime overrides take precedence over the bound feature options.</param>
     public DiscordPresenceMqttService(
         DiscordSocketClient discordClient,
         IMqttClient mqttClient,
@@ -74,8 +76,9 @@ public class DiscordPresenceMqttService : BackgroundService
         IBattleNetService battleNetService,
         IOptions<Wk7BotOptions> options,
         IFeatureHealthTracker health,
-        ILogger<DiscordPresenceMqttService> logger)
+        ILogger<DiscordPresenceMqttService> logger, FeatureGate? featureGate = null)
     {
+        _featureGate = featureGate;
         _discordClient = discordClient ?? throw new ArgumentNullException(nameof(discordClient));
         _mqttClient = mqttClient ?? throw new ArgumentNullException(nameof(mqttClient));
         _coordinator = coordinator ?? throw new ArgumentNullException(nameof(coordinator));
@@ -96,7 +99,7 @@ public class DiscordPresenceMqttService : BackgroundService
     /// <returns>A task representing the asynchronous lifecycle of the service.</returns>
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        if (!_options.Features.DiscordPresenceMqttEnabled)
+        if (!(_featureGate?.IsEnabled(FeatureKeys.DiscordPresenceMqtt) ?? _options.Features.DiscordPresenceMqttEnabled))
         {
             _logger.LogInformation("Discord presence MQTT service is disabled via feature options.");
             return;
@@ -235,13 +238,13 @@ public class DiscordPresenceMqttService : BackgroundService
     {
         string userId = user.Id.ToString();
 
-        if (_options.Features.SteamPresenceEnabled
+        if ((_featureGate?.IsEnabled(FeatureKeys.SteamPresence) ?? _options.Features.SteamPresenceEnabled)
             && (_steamLinks.ContainsKey(user.Id) || !string.IsNullOrWhiteSpace(_steamService.GetSteamIdForDiscordUser(userId))))
         {
             return true;
         }
 
-        return _options.Features.BattleNetPresenceEnabled
+        return (_featureGate?.IsEnabled(FeatureKeys.BattleNetPresence) ?? _options.Features.BattleNetPresenceEnabled)
             && (_battleNetLinks.ContainsKey(user.Id) || !string.IsNullOrWhiteSpace(_battleNetService.GetMappingForDiscordUser(userId)?.RefreshToken));
     }
 
@@ -320,7 +323,7 @@ public class DiscordPresenceMqttService : BackgroundService
         {
             var presenceEntity = ExtractPresenceEntity(user, presence);
 
-            if (_options.Features.SteamPresenceEnabled)
+            if ((_featureGate?.IsEnabled(FeatureKeys.SteamPresence) ?? _options.Features.SteamPresenceEnabled))
             {
                 string? userSteamId = _steamLinks.TryGetValue(user.Id, out var linkedSteamId)
                     ? linkedSteamId
@@ -331,7 +334,7 @@ public class DiscordPresenceMqttService : BackgroundService
                 }
             }
 
-            if (_options.Features.BattleNetPresenceEnabled)
+            if ((_featureGate?.IsEnabled(FeatureKeys.BattleNetPresence) ?? _options.Features.BattleNetPresenceEnabled))
             {
                 var refreshToken = _battleNetLinks.TryGetValue(user.Id, out var linkedRefreshToken)
                     ? linkedRefreshToken

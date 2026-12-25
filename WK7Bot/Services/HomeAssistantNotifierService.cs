@@ -19,6 +19,7 @@ using WK7Bot.Options;
 /// </summary>
 public class HomeAssistantNotifierService : BackgroundService
 {
+    private readonly FeatureGate? _featureGate;
     private readonly DiscordSocketClient _discordClient;
     private readonly IMqttClient _mqttClient;
     private readonly MqttConnectionCoordinator _coordinator;
@@ -35,13 +36,15 @@ public class HomeAssistantNotifierService : BackgroundService
     /// <param name="coordinator">The shared MQTT connection coordinator owning connect/reconnect behavior.</param>
     /// <param name="options">The strongly-typed application configuration options.</param>
     /// <param name="logger">The diagnostic logging service instance.</param>
+    /// <param name="featureGate">Optional feature gate; runtime overrides take precedence over the bound feature options.</param>
     public HomeAssistantNotifierService(
         DiscordSocketClient discordClient,
         IMqttClient mqttClient,
         MqttConnectionCoordinator coordinator,
         IOptions<Wk7BotOptions> options,
-        ILogger<HomeAssistantNotifierService> logger)
+        ILogger<HomeAssistantNotifierService> logger, FeatureGate? featureGate = null)
     {
+        _featureGate = featureGate;
         _discordClient = discordClient ?? throw new ArgumentNullException(nameof(discordClient));
         _mqttClient = mqttClient ?? throw new ArgumentNullException(nameof(mqttClient));
         _coordinator = coordinator ?? throw new ArgumentNullException(nameof(coordinator));
@@ -58,7 +61,7 @@ public class HomeAssistantNotifierService : BackgroundService
     /// <returns>A task representing the background execution lifecycle.</returns>
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        if (!_options.Features.HomeAssistantNotifierEnabled)
+        if (!(_featureGate?.IsEnabled(FeatureKeys.HomeAssistantNotifier) ?? _options.Features.HomeAssistantNotifierEnabled))
         {
             _logger.LogInformation("Home Assistant notifier service is disabled via feature options.");
             return;

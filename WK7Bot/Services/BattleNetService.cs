@@ -115,7 +115,19 @@ public partial class BattleNetService : BaseGameApiClient, IBattleNetService
     /// <param name="refreshToken">The OAuth refresh token of the mapped Battle.net account.</param>
     /// <param name="cancellationToken">A cancellation token to monitor for task cancellation.</param>
     /// <returns>A populated <see cref="BattleNetUserData"/> model, or null if retrieval fails.</returns>
-    public async Task<BattleNetUserData?> GetBattleNetUserDataAsync(string refreshToken, CancellationToken cancellationToken = default)
+    public Task<BattleNetUserData?> GetBattleNetUserDataAsync(string refreshToken, CancellationToken cancellationToken = default)
+        => GetBattleNetUserDataAsync(refreshToken, null, cancellationToken);
+
+    /// <summary>
+    /// Resolves the Battle.net account data, preferring the region the caller supplied over the
+    /// region of an options mapping. Tokens linked at runtime have no options mapping at all, so
+    /// the stored region was previously ignored and every account queried the configured default.
+    /// </summary>
+    /// <param name="refreshToken">The OAuth refresh token of the account.</param>
+    /// <param name="region">The region stored with the link, or null.</param>
+    /// <param name="cancellationToken">A cancellation token to monitor for task cancellation.</param>
+    /// <returns>The populated account data, or null.</returns>
+    public async Task<BattleNetUserData?> GetBattleNetUserDataAsync(string refreshToken, string? region, CancellationToken cancellationToken = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(refreshToken);
 
@@ -129,33 +141,33 @@ public partial class BattleNetService : BaseGameApiClient, IBattleNetService
         {
             var mapping = _options.DiscordBattleNetMappings
                 .FirstOrDefault(m => string.Equals(m.RefreshToken, refreshToken, StringComparison.Ordinal));
-            var region = ResolveRegion(mapping?.Region);
+            var resolvedRegion = ResolveRegion(region ?? mapping?.Region);
 
-            var tokenResult = await GetAccessTokenAsync(refreshToken, region, cancellationToken);
+            var tokenResult = await GetAccessTokenAsync(refreshToken, resolvedRegion, cancellationToken);
             if (tokenResult.Token is null)
             {
                 return null;
             }
 
             var accessToken = tokenResult.Token;
-            var (userInfo, userInfoStatus) = await FetchUserInfoAsync(accessToken, region, cancellationToken);
+            var (userInfo, userInfoStatus) = await FetchUserInfoAsync(accessToken, resolvedRegion, cancellationToken);
 
             if (userInfo is null
                 && userInfoStatus == HttpStatusCode.Unauthorized
                 && tokenResult.FromCache)
             {
                 _logger.LogInformation(
-                    "Battle.net access token was rejected with 401; refreshing it and retrying the userinfo request for region {Region}.",
-                    region);
+                    "Battle.net access token was rejected with 401; refreshing it and retrying the userinfo request for resolvedRegion {Region}.",
+                    resolvedRegion);
 
-                var refreshed = await GetAccessTokenAsync(refreshToken, region, cancellationToken, forceRefresh: true);
+                var refreshed = await GetAccessTokenAsync(refreshToken, resolvedRegion, cancellationToken, forceRefresh: true);
                 if (refreshed.Token is null)
                 {
                     return null;
                 }
 
                 accessToken = refreshed.Token;
-                (userInfo, _) = await FetchUserInfoAsync(accessToken, region, cancellationToken);
+                (userInfo, _) = await FetchUserInfoAsync(accessToken, resolvedRegion, cancellationToken);
             }
 
             var battleTag = userInfo?.BattleTag;
@@ -175,11 +187,11 @@ public partial class BattleNetService : BaseGameApiClient, IBattleNetService
             {
                 BattleNetId = userInfo?.Id?.ToString() ?? string.Empty,
                 BattleTag = battleTag,
-                Region = region
+                Region = resolvedRegion
             };
 
-            await EnrichWowCharactersAsync(userData, accessToken, region, cancellationToken).ConfigureAwait(false);
-            await EnrichDiabloHeroesAsync(userData, accessToken, region, cancellationToken).ConfigureAwait(false);
+            await EnrichWowCharactersAsync(userData, accessToken, resolvedRegion, cancellationToken).ConfigureAwait(false);
+            await EnrichDiabloHeroesAsync(userData, accessToken, resolvedRegion, cancellationToken).ConfigureAwait(false);
 
             return userData;
         }

@@ -114,7 +114,12 @@ public class PollenDispatchRepository : IPollenDispatchRepository
                 .ConfigureAwait(false);
 
             var existingByGuildId = existing.ToDictionary(state => state.GuildId);
-            foreach (var (guildId, lastPostedDate, forecastJson) in entryList)
+
+            // A batch may name the same guild twice; the first insert is tracked but not yet in
+            // existingByGuildId, so the second would add a duplicate key and roll back the whole save.
+            foreach (var (guildId, lastPostedDate, forecastJson) in entryList
+                .GroupBy(entry => entry.GuildId)
+                .Select(group => group.Last()))
             {
                 if (existingByGuildId.TryGetValue(guildId, out var state))
                 {
@@ -123,14 +128,14 @@ public class PollenDispatchRepository : IPollenDispatchRepository
                 }
                 else
                 {
-                    await context.PollenDispatchStates.AddAsync(
-                        new PollenDispatchState
-                        {
-                            GuildId = guildId,
-                            LastPostedDate = lastPostedDate.Date,
-                            ForecastJson = forecastJson ?? string.Empty
-                        },
-                        cancellationToken).ConfigureAwait(false);
+                    var inserted = new PollenDispatchState
+                    {
+                        GuildId = guildId,
+                        LastPostedDate = lastPostedDate.Date,
+                        ForecastJson = forecastJson ?? string.Empty
+                    };
+                    existingByGuildId[guildId] = inserted;
+                    await context.PollenDispatchStates.AddAsync(inserted, cancellationToken).ConfigureAwait(false);
                 }
             }
 

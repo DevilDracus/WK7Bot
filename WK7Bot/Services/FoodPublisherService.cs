@@ -24,6 +24,7 @@ using WK7Bot.Services.Interfaces;
 /// </summary>
 public class FoodPublisherService : BackgroundService
 {
+    private readonly FeatureGate? _featureGate;
     private readonly DiscordSocketClient _discordClient;
     private readonly IGeminiFoodService _geminiFoodService;
     private readonly IRecipeSearchService _recipeSearchService;
@@ -78,6 +79,7 @@ public class FoodPublisherService : BackgroundService
     /// <param name="logger">Logger instance.</param>
     /// <param name="randomSource">Randomness used to pick the seasonal search terms; defaults to <see cref="SystemRandomSource"/>.</param>
     /// <param name="timeProvider">Optional time source used for scheduling checks; defaults to the system clock.</param>
+    /// <param name="featureGate">Optional feature gate; runtime overrides take precedence over the bound feature options.</param>
     public FoodPublisherService(
         DiscordSocketClient discordClient,
         IGeminiFoodService geminiFoodService,
@@ -87,8 +89,9 @@ public class FoodPublisherService : BackgroundService
         IFeatureHealthTracker health,
         ILogger<FoodPublisherService> logger,
         IRandomSource? randomSource = null,
-        TimeProvider? timeProvider = null)
+        TimeProvider? timeProvider = null, FeatureGate? featureGate = null)
     {
+        _featureGate = featureGate;
         _discordClient = discordClient ?? throw new ArgumentNullException(nameof(discordClient));
         _geminiFoodService = geminiFoodService ?? throw new ArgumentNullException(nameof(geminiFoodService));
         _recipeSearchService = recipeSearchService ?? throw new ArgumentNullException(nameof(recipeSearchService));
@@ -107,7 +110,7 @@ public class FoodPublisherService : BackgroundService
     /// <returns>A task tracking execution state.</returns>
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        if (!_options.Features.FoodServiceEnabled)
+        if (!(_featureGate?.IsEnabled(FeatureKeys.FoodService) ?? _options.Features.FoodServiceEnabled))
         {
             _logger.LogInformation("Food publisher background service is disabled in configuration.");
             return;

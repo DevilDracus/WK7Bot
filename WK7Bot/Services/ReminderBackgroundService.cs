@@ -14,6 +14,7 @@ using WK7Bot.Options;
 /// </summary>
 public class ReminderBackgroundService : BackgroundService
 {
+    private readonly FeatureGate? _featureGate;
     /// <summary>Delivery tick. Reminders are minute-granular, so 30 seconds is a safe cadence.</summary>
     private static readonly TimeSpan Tick = TimeSpan.FromSeconds(30);
 
@@ -32,13 +33,15 @@ public class ReminderBackgroundService : BackgroundService
     /// <param name="health">The feature health tracker.</param>
     /// <param name="options">The strongly-typed bot options.</param>
     /// <param name="logger">The logger instance.</param>
+    /// <param name="featureGate">Optional feature gate; runtime overrides take precedence over the bound feature options.</param>
     public ReminderBackgroundService(
         IServiceScopeFactory scopeFactory,
         DiscordSocketClient discordClient,
         IFeatureHealthTracker health,
         IOptions<Wk7BotOptions> options,
-        ILogger<ReminderBackgroundService> logger)
+        ILogger<ReminderBackgroundService> logger, FeatureGate? featureGate = null)
     {
+        _featureGate = featureGate;
         _scopeFactory = scopeFactory ?? throw new ArgumentNullException(nameof(scopeFactory));
         _discordClient = discordClient ?? throw new ArgumentNullException(nameof(discordClient));
         _health = health ?? throw new ArgumentNullException(nameof(health));
@@ -49,7 +52,7 @@ public class ReminderBackgroundService : BackgroundService
     /// <inheritdoc />
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        if (!_options.Features.RemindersEnabled)
+        if (!(_featureGate?.IsEnabled(FeatureKeys.Reminders) ?? _options.Features.RemindersEnabled))
         {
             _logger.LogInformation("Reminder background service is disabled via feature options.");
             return;

@@ -15,6 +15,7 @@ using WK7Bot.Options;
 /// </summary>
 public class SpontanTreffExpiryService : BackgroundService
 {
+    private readonly FeatureGate? _featureGate;
     private readonly IServiceScopeFactory _scopeFactory;
     private readonly DiscordSocketClient _discordClient;
     private readonly IFeatureHealthTracker _health;
@@ -29,13 +30,15 @@ public class SpontanTreffExpiryService : BackgroundService
     /// <param name="health">The feature health tracker recording the outcome of each sweep.</param>
     /// <param name="options">The strongly-typed application configuration options.</param>
     /// <param name="logger">The logger instance for background execution diagnostics.</param>
+    /// <param name="featureGate">Optional feature gate; runtime overrides take precedence over the bound feature options.</param>
     public SpontanTreffExpiryService(
         IServiceScopeFactory scopeFactory,
         DiscordSocketClient discordClient,
         IFeatureHealthTracker health,
         IOptions<Wk7BotOptions> options,
-        ILogger<SpontanTreffExpiryService> logger)
+        ILogger<SpontanTreffExpiryService> logger, FeatureGate? featureGate = null)
     {
+        _featureGate = featureGate;
         _scopeFactory = scopeFactory ?? throw new ArgumentNullException(nameof(scopeFactory));
         _discordClient = discordClient ?? throw new ArgumentNullException(nameof(discordClient));
         _health = health ?? throw new ArgumentNullException(nameof(health));
@@ -50,7 +53,7 @@ public class SpontanTreffExpiryService : BackgroundService
     /// <returns>A task representing the background execution process.</returns>
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        if (!_options.Features.SpontanTreffEnabled)
+        if (!(_featureGate?.IsEnabled(FeatureKeys.SpontanTreff) ?? _options.Features.SpontanTreffEnabled))
         {
             _logger.LogInformation("Spontan-Treff expiry service is disabled via feature options.");
             return;

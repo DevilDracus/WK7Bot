@@ -129,15 +129,16 @@ public class VoiceStatsService : IHostedService
             var minutes = duration / 60;
             if (minutes > 0)
             {
-                var profile = await xpRepository.GetOrCreateAsync(userId, session.GuildId).ConfigureAwait(false);
+                var profile = await xpRepository.AddXpAtomicAsync(userId, session.GuildId, minutes, DateTime.UtcNow, voiceMinutes: minutes).ConfigureAwait(false)
+                    ?? await xpRepository.GetOrCreateAsync(userId, session.GuildId).ConfigureAwait(false);
                 var oldLevel = profile.Level;
-                profile.Xp += minutes;
-                profile.VoiceMinutes += minutes;
-                profile.LastXpAt = DateTime.UtcNow;
                 var newLevel = (int)Math.Floor(Math.Sqrt(profile.Xp / 100.0));
                 var leveledUp = newLevel > profile.Level;
-                profile.Level = newLevel;
-                await xpRepository.UpsertAsync(profile).ConfigureAwait(false);
+                if (leveledUp)
+                {
+                    profile.Level = newLevel;
+                    await xpRepository.SetLevelAsync(userId, session.GuildId, newLevel).ConfigureAwait(false);
+                }
 
                 if (leveledUp)
                 {

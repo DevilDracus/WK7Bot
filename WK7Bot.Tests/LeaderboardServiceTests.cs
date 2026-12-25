@@ -63,7 +63,7 @@ public class LeaderboardServiceTests
             new() { DiscordUserId = 111, Provider = "battlenet", ExternalId = "A#1", RefreshToken = "token" }
         };
         var battleNet = new Mock<IBattleNetService>();
-        battleNet.Setup(b => b.GetBattleNetUserDataAsync("token", It.IsAny<CancellationToken>()))
+        battleNet.Setup(b => b.GetBattleNetUserDataAsync("token", It.IsAny<string?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new BattleNetUserData
             {
                 BattleTag = "A#1",

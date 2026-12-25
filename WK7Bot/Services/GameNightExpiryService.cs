@@ -14,6 +14,7 @@ using WK7Bot.Options;
 
 public class GameNightExpiryService : BackgroundService
 {
+    private readonly FeatureGate? _featureGate;
     private readonly IServiceScopeFactory _scopeFactory;
     private readonly DiscordSocketClient _discordClient;
     private readonly IFeatureHealthTracker _health;
@@ -25,8 +26,9 @@ public class GameNightExpiryService : BackgroundService
         DiscordSocketClient discordClient,
         IFeatureHealthTracker health,
         IOptions<Wk7BotOptions> options,
-        ILogger<GameNightExpiryService> logger)
+        ILogger<GameNightExpiryService> logger, FeatureGate? featureGate = null)
     {
+        _featureGate = featureGate;
         _scopeFactory = scopeFactory ?? throw new ArgumentNullException(nameof(scopeFactory));
         _discordClient = discordClient ?? throw new ArgumentNullException(nameof(discordClient));
         _health = health ?? throw new ArgumentNullException(nameof(health));
@@ -36,7 +38,7 @@ public class GameNightExpiryService : BackgroundService
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        if (!_options.Features.GameNightEnabled)
+        if (!(_featureGate?.IsEnabled(FeatureKeys.GameNight) ?? _options.Features.GameNightEnabled))
         {
             _logger.LogInformation("Game Night expiry service is disabled via feature options.");
             return;

@@ -129,15 +129,26 @@ public class DealWatchlistService : IDealWatchlistService
                 continue;
             }
 
-            var user = _discordClient.GetUser(item.DiscordUserId);
-            if (user is null)
+            // The cache only knows users sharing a guild with the bot; a user who left every guild
+            // still has a watchlist and can be reached through the REST fallback.
+            IDMChannel? dm = null;
+            if (_discordClient.GetUser(item.DiscordUserId) is { } cachedUser)
             {
+                dm = await cachedUser.CreateDMChannelAsync().ConfigureAwait(false);
+            }
+            else if (await _discordClient.Rest.GetUserAsync(item.DiscordUserId).ConfigureAwait(false) is { } restUser)
+            {
+                dm = await restUser.CreateDMChannelAsync().ConfigureAwait(false);
+            }
+
+            if (dm is null)
+            {
+                _logger.LogWarning("Deal watch alert for {GameName}: Discord user {UserId} could not be resolved.", item.GameName, item.DiscordUserId);
                 continue;
             }
 
             try
             {
-                var dm = await user.CreateDMChannelAsync().ConfigureAwait(false);
                 var embed = new EmbedBuilder()
                     .WithTitle($"🎮 Deal-Alarm: {item.GameName}")
                     .WithDescription($"{price.CurrentPrice:F2} € (-{price.DiscountPercent}%) bei {price.StoreName}")

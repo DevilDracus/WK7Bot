@@ -64,7 +64,7 @@ public class ProfileServiceTests
             .ReturnsAsync(new BattleNetAccountLink(222, "refresh-token", "eu", "Dracus#2123"));
 
         var battleNet = new Mock<IBattleNetService>();
-        battleNet.Setup(b => b.GetBattleNetUserDataAsync("refresh-token", It.IsAny<CancellationToken>()))
+        battleNet.Setup(b => b.GetBattleNetUserDataAsync("refresh-token", It.IsAny<string?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new BattleNetUserData
             {
                 BattleTag = "Dracus#2123",

@@ -26,4 +26,15 @@ public interface IBattleNetService
     /// <param name="cancellationToken">A token to monitor for cancellation requests.</param>
     /// <returns>A populated <see cref="BattleNetUserData"/> model, or null if retrieval fails.</returns>
     Task<BattleNetUserData?> GetBattleNetUserDataAsync(string refreshToken, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Retrieves Battle.net account data for a refresh token using an explicit OAuth region when
+    /// the caller knows it (runtime links), falling back to the options mapping otherwise.
+    /// </summary>
+    /// <param name="refreshToken">The refresh token.</param>
+    /// <param name="region">The region associated with this account, or null to use the options mapping.</param>
+    /// <param name="cancellationToken">A cancellation token to monitor for task cancellation.</param>
+    /// <returns>The account data, or null when retrieval fails.</returns>
+    Task<BattleNetUserData?> GetBattleNetUserDataAsync(string refreshToken, string? region, CancellationToken cancellationToken = default)
+        => GetBattleNetUserDataAsync(refreshToken, cancellationToken);
 }

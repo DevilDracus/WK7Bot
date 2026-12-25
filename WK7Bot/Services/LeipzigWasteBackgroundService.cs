@@ -17,6 +17,7 @@ namespace WK7Bot.Services;
 /// </summary>
 public class LeipzigWasteBackgroundService : BackgroundService
 {
+    private readonly FeatureGate? _featureGate;
 
     /// <summary>Hour of day (local) at which the daily waste confirmation is dispatched.</summary>
     private const int DailyNotificationHour = 8;
@@ -52,14 +53,16 @@ public class LeipzigWasteBackgroundService : BackgroundService
     /// <param name="health">The feature health tracker recording the outcome of each schedule pass.</param>
     /// <param name="options">The strongly-typed application configuration options.</param>
     /// <param name="logger">The logger instance for background execution diagnostics.</param>
+    /// <param name="featureGate">Optional feature gate; runtime overrides take precedence over the bound feature options.</param>
     public LeipzigWasteBackgroundService(
         IServiceScopeFactory scopeFactory,
         DiscordSocketClient discordClient,
         ILeipzigWasteService wasteService,
         IFeatureHealthTracker health,
         IOptions<Wk7BotOptions> options,
-        ILogger<LeipzigWasteBackgroundService> logger)
+        ILogger<LeipzigWasteBackgroundService> logger, FeatureGate? featureGate = null)
     {
+        _featureGate = featureGate;
         _scopeFactory = scopeFactory ?? throw new ArgumentNullException(nameof(scopeFactory));
         _discordClient = discordClient ?? throw new ArgumentNullException(nameof(discordClient));
         _wasteService = wasteService ?? throw new ArgumentNullException(nameof(wasteService));
@@ -75,7 +78,7 @@ public class LeipzigWasteBackgroundService : BackgroundService
     /// <returns>A task representing the background execution process.</returns>
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        if (!_options.Features.LeipzigWasteEnabled)
+        if (!(_featureGate?.IsEnabled(FeatureKeys.LeipzigWaste) ?? _options.Features.LeipzigWasteEnabled))
         {
             _logger.LogInformation("Leipzig waste background service is disabled via feature options.");
             return;

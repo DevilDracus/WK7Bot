@@ -31,6 +31,7 @@ using WK7Bot.Options;
 /// </remarks>
 public class AlexaMentionNotificationService : IHostedService, IDisposable
 {
+    private readonly FeatureGate? _featureGate;
     /// <summary>Maximum characters of message text forwarded to Alexa.</summary>
     private const int MaxForwardedCharacters = 180;
 
@@ -57,13 +58,15 @@ public class AlexaMentionNotificationService : IHostedService, IDisposable
     /// <param name="options">The strongly-typed application configuration options.</param>
     /// <param name="logger">The logger instance for operational diagnostics.</param>
     /// <param name="state">Optional state store; defaults to the add-on data directory.</param>
+    /// <param name="featureGate">Optional feature gate; runtime overrides take precedence over the bound feature options.</param>
     public AlexaMentionNotificationService(
         DiscordSocketClient discordClient,
         HttpClient httpClient,
         IOptions<Wk7BotOptions> options,
         ILogger<AlexaMentionNotificationService> logger,
-        MentionWatchState? state = null)
+        MentionWatchState? state = null, FeatureGate? featureGate = null)
     {
+        _featureGate = featureGate;
         _discordClient = discordClient ?? throw new ArgumentNullException(nameof(discordClient));
         _httpClient = httpClient ?? throw new ArgumentNullException(nameof(httpClient));
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
@@ -78,7 +81,7 @@ public class AlexaMentionNotificationService : IHostedService, IDisposable
     /// <returns>A completed task representing startup initialization.</returns>
     public Task StartAsync(CancellationToken cancellationToken)
     {
-        if (!_options.Features.AlexaNotificationsEnabled)
+        if (!(_featureGate?.IsEnabled(FeatureKeys.AlexaNotifications) ?? _options.Features.AlexaNotificationsEnabled))
         {
             _logger.LogInformation("Alexa mention notification service is disabled via feature options.");
             return Task.CompletedTask;
@@ -103,7 +106,7 @@ public class AlexaMentionNotificationService : IHostedService, IDisposable
     /// <returns>A task representing shutdown cleanup.</returns>
     public async Task StopAsync(CancellationToken cancellationToken)
     {
-        if (_options.Features.AlexaNotificationsEnabled)
+        if ((_featureGate?.IsEnabled(FeatureKeys.AlexaNotifications) ?? _options.Features.AlexaNotificationsEnabled))
         {
             _discordClient.MessageReceived -= HandleMessageReceivedAsync;
         }

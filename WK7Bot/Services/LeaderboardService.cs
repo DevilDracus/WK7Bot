@@ -97,7 +97,7 @@ public class LeaderboardService : ILeaderboardService
         var links = await GetBattleNetLinksAsync(cancellationToken).ConfigureAwait(false);
         var tasks = links.Select(async link =>
         {
-            var data = await _battleNetService.GetBattleNetUserDataAsync(link.RefreshToken, cancellationToken).ConfigureAwait(false);
+            var data = await _battleNetService.GetBattleNetUserDataAsync(link.RefreshToken, link.Region, cancellationToken).ConfigureAwait(false);
             var main = data?.WowCharacters.OrderByDescending(c => c.Level).FirstOrDefault();
             if (main is null)
             {
@@ -123,7 +123,7 @@ public class LeaderboardService : ILeaderboardService
         var links = await GetBattleNetLinksAsync(cancellationToken).ConfigureAwait(false);
         var tasks = links.Select(async link =>
         {
-            var data = await _battleNetService.GetBattleNetUserDataAsync(link.RefreshToken, cancellationToken).ConfigureAwait(false);
+            var data = await _battleNetService.GetBattleNetUserDataAsync(link.RefreshToken, link.Region, cancellationToken).ConfigureAwait(false);
             var hero = data?.DiabloHeroes.OrderByDescending(h => h.ParagonLevel).ThenByDescending(h => h.Level).FirstOrDefault();
             if (hero is null)
             {
@@ -148,10 +148,10 @@ public class LeaderboardService : ILeaderboardService
         return links.Select(link => (link.DiscordUserId, link.SteamId)).ToList();
     }
 
-    private async Task<List<(ulong DiscordUserId, string RefreshToken)>> GetBattleNetLinksAsync(CancellationToken cancellationToken)
+    private async Task<List<(ulong DiscordUserId, string RefreshToken, string? Region)>> GetBattleNetLinksAsync(CancellationToken cancellationToken)
     {
         IReadOnlyList<BattleNetAccountLink> links = await _linkResolver.GetBattleNetLinksAsync(cancellationToken).ConfigureAwait(false);
-        return links.Select(link => (link.DiscordUserId, link.RefreshToken)).ToList();
+        return links.Select(link => (link.DiscordUserId, link.RefreshToken, link.Region)).ToList();
     }
 
     /// <summary>Resolves a display name for a user.</summary>

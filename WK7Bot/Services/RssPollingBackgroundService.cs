@@ -14,6 +14,7 @@ namespace WK7Bot.Services;
 /// </summary>
 public class RssPollingBackgroundService : BackgroundService
 {
+    private readonly FeatureGate? _featureGate;
     private readonly IServiceScopeFactory _scopeFactory;
     private readonly DiscordSocketClient _discordClient;
     private readonly IFeatureHealthTracker _health;
@@ -35,13 +36,15 @@ public class RssPollingBackgroundService : BackgroundService
     /// <param name="health">The feature health tracker recording the outcome of each polling pass.</param>
     /// <param name="options">The strongly-typed application configuration options.</param>
     /// <param name="logger">The logger instance for operational tracking.</param>
+    /// <param name="featureGate">Optional feature gate; runtime overrides take precedence over the bound feature options.</param>
     public RssPollingBackgroundService(
         IServiceScopeFactory scopeFactory,
         DiscordSocketClient discordClient,
         IFeatureHealthTracker health,
         IOptions<Wk7BotOptions> options,
-        ILogger<RssPollingBackgroundService> logger)
+        ILogger<RssPollingBackgroundService> logger, FeatureGate? featureGate = null)
     {
+        _featureGate = featureGate;
         _scopeFactory = scopeFactory ?? throw new ArgumentNullException(nameof(scopeFactory));
         _discordClient = discordClient ?? throw new ArgumentNullException(nameof(discordClient));
         _health = health ?? throw new ArgumentNullException(nameof(health));
@@ -78,7 +81,7 @@ public class RssPollingBackgroundService : BackgroundService
     /// <returns>A task representing the background processing lifecycle.</returns>
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        if (!_options.Features.RssPollingEnabled)
+        if (!(_featureGate?.IsEnabled(FeatureKeys.RssPolling) ?? _options.Features.RssPollingEnabled))
         {
             _logger.LogInformation("RSS polling service is disabled via feature options.");
             return;

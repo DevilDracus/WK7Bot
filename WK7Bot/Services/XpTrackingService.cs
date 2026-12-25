@@ -108,13 +108,16 @@ public class XpTrackingService : IHostedService
             }
 
             var xpGain = Random.Shared.Next(15, 26);
-            profile.Xp += xpGain;
-            profile.LastXpAt = now;
-            var newLevel = (int)Math.Floor(Math.Sqrt(profile.Xp / 100.0));
-            var leveledUp = newLevel > profile.Level;
-            profile.Level = newLevel;
+            var updated = await repository.AddXpAtomicAsync(userId, guild.Id, xpGain, now).ConfigureAwait(false) ?? profile;
+            var newLevel = (int)Math.Floor(Math.Sqrt(updated.Xp / 100.0));
+            var leveledUp = newLevel > updated.Level;
+            if (leveledUp)
+            {
+                updated.Level = newLevel;
+                await repository.SetLevelAsync(userId, guild.Id, newLevel).ConfigureAwait(false);
+            }
 
-            await repository.UpsertAsync(profile).ConfigureAwait(false);
+            profile = updated;
 
             if (leveledUp)
             {

@@ -19,6 +19,20 @@ public interface IXpRepository
     /// <summary>Adds XP to a user's profile, creating it if needed.</summary>
     Task AddXpAsync(ulong discordUserId, ulong guildId, int amount, CancellationToken cancellationToken = default);
 
+    /// <summary>
+    /// Atomically adds XP to a profile and stamps <paramref name="timestamp"/> as the last XP time,
+    /// returning the stored profile after the increment. The increment runs in SQL so concurrent
+    /// message and voice activity cannot overwrite each other's XP the way a read-modify-write did.
+    /// </summary>
+    /// <param name="discordUserId">The Discord user id.</param>
+    /// <param name="guildId">The guild id.</param>
+    /// <param name="amount">The XP to add.</param>
+    /// <param name="timestamp">The timestamp to record as the last XP gain.</param>
+    /// <param name="voiceMinutes">Optional voice minutes to add in the same statement.</param>
+    /// <param name="cancellationToken">A cancellation token.</param>
+    /// <returns>The profile after the increment, or null when it could not be read back.</returns>
+    Task<XpProfile?> AddXpAtomicAsync(ulong discordUserId, ulong guildId, int amount, DateTime timestamp, int voiceMinutes = 0, CancellationToken cancellationToken = default);
+
     /// <summary>Sets a user's level (and matching XP) in a guild.</summary>
     Task SetLevelAsync(ulong discordUserId, ulong guildId, int level, CancellationToken cancellationToken = default);
 

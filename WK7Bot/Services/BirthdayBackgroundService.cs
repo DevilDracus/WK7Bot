@@ -14,6 +14,7 @@ using WK7Bot.Options;
 /// </summary>
 public class BirthdayBackgroundService : BackgroundService
 {
+    private readonly FeatureGate? _featureGate;
     private static readonly TimeSpan Tick = TimeSpan.FromHours(1);
 
     private readonly IServiceScopeFactory _scopeFactory;
@@ -28,13 +29,15 @@ public class BirthdayBackgroundService : BackgroundService
     /// <param name="health">The feature health tracker.</param>
     /// <param name="options">The strongly-typed bot options.</param>
     /// <param name="logger">The logger instance.</param>
+    /// <param name="featureGate">Optional feature gate; runtime overrides take precedence over the bound feature options.</param>
     public BirthdayBackgroundService(
         IServiceScopeFactory scopeFactory,
         DiscordSocketClient discordClient,
         IFeatureHealthTracker health,
         IOptions<Wk7BotOptions> options,
-        ILogger<BirthdayBackgroundService> logger)
+        ILogger<BirthdayBackgroundService> logger, FeatureGate? featureGate = null)
     {
+        _featureGate = featureGate;
         _scopeFactory = scopeFactory ?? throw new ArgumentNullException(nameof(scopeFactory));
         _discordClient = discordClient ?? throw new ArgumentNullException(nameof(discordClient));
         _health = health ?? throw new ArgumentNullException(nameof(health));
@@ -45,7 +48,7 @@ public class BirthdayBackgroundService : BackgroundService
     /// <inheritdoc />
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        if (!_options.Features.BirthdayEnabled)
+        if (!(_featureGate?.IsEnabled(FeatureKeys.Birthdays) ?? _options.Features.BirthdayEnabled))
         {
             _logger.LogInformation("Birthday background service is disabled via feature options.");
             return;
@@ -88,6 +91,15 @@ public class BirthdayBackgroundService : BackgroundService
 
             foreach (var guildId in guildIds)
             {
+                // Birthdays are stored once, not per guild, and this loop visits every guild the bot
+                // is in. Without a membership check a member's birthday was announced in servers
+                // they had never joined.
+                var guild = _discordClient.GetGuild(guildId);
+                if (guild is not null && guild.GetUser(birthday.DiscordUserId) is null)
+                {
+                    continue;
+                }
+
                 var channel = await GetOrCreateBirthdayChannelAsync(guildId);
                 if (channel is null)
                 {

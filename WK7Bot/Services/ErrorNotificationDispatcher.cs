@@ -18,6 +18,7 @@ using WK7Bot.Options;
 /// </summary>
 public class ErrorNotificationDispatcher : BackgroundService
 {
+    private readonly FeatureGate? _featureGate;
     /// <summary>
     /// Maximum number of reports delivered per polling cycle.
     /// </summary>
@@ -61,13 +62,15 @@ public class ErrorNotificationDispatcher : BackgroundService
     /// <param name="health">The feature health tracker recording the outcome of each delivery cycle.</param>
     /// <param name="options">The strongly-typed application configuration options.</param>
     /// <param name="logger">The diagnostic logging service.</param>
+    /// <param name="featureGate">Optional feature gate; runtime overrides take precedence over the bound feature options.</param>
     public ErrorNotificationDispatcher(
         DiscordSocketClient discordClient,
         ErrorNotificationQueue queue,
         IFeatureHealthTracker health,
         IOptions<Wk7BotOptions> options,
-        ILogger<ErrorNotificationDispatcher> logger)
+        ILogger<ErrorNotificationDispatcher> logger, FeatureGate? featureGate = null)
     {
+        _featureGate = featureGate;
         _discordClient = discordClient ?? throw new ArgumentNullException(nameof(discordClient));
         _queue = queue ?? throw new ArgumentNullException(nameof(queue));
         _health = health ?? throw new ArgumentNullException(nameof(health));
@@ -83,7 +86,7 @@ public class ErrorNotificationDispatcher : BackgroundService
     /// <returns>A task representing the background execution process.</returns>
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        if (!_options.Features.ErrorNotificationsEnabled)
+        if (!(_featureGate?.IsEnabled(FeatureKeys.ErrorNotifications) ?? _options.Features.ErrorNotificationsEnabled))
         {
             _logger.LogInformation("Error notification dispatcher is disabled via feature options.");
             _queue.Clear();

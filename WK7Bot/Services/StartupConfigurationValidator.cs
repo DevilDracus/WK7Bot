@@ -163,8 +163,7 @@ public class StartupConfigurationValidator : BackgroundService
     {
         const string message = "✅ **WK7 Bot** started — all configuration items valid.";
 
-        // Try to post to the first guild's system channel
-        var guild = _discordClient.Guilds.FirstOrDefault();
+        var guild = ResolveReportGuild();
         if (guild?.SystemChannel is not null)
         {
             try
@@ -222,8 +221,7 @@ public class StartupConfigurationValidator : BackgroundService
 
         embed.WithDescription(summary);
 
-        // Try to post to the first guild's system channel
-        var guild = _discordClient.Guilds.FirstOrDefault();
+        var guild = ResolveReportGuild();
         if (guild?.SystemChannel is not null)
         {
             try
@@ -256,6 +254,25 @@ public class StartupConfigurationValidator : BackgroundService
             }
         }
     }
+    /// <summary>
+    /// Picks the guild for startup notices: the configured WK7 server when it has a system channel,
+    /// otherwise the first guild that has one. Posting to <c>Guilds.First()</c> chose whatever guild
+    /// the cache listed first — often a test guild — instead of the server the bot actually serves.
+    /// </summary>
+    /// <returns>The guild to post to, or null when none has a system channel.</returns>
+    private SocketGuild? ResolveReportGuild()
+    {
+        if (_options.Servers.TryGetWk7ServerId(out var wk7ServerId))
+        {
+            var wk7 = _discordClient.GetGuild(wk7ServerId);
+            if (wk7?.SystemChannel is not null)
+            {
+                return wk7;
+            }
+        }
+
+        return _discordClient.Guilds.FirstOrDefault(guild => guild.SystemChannel is not null);
+    }
 }
 
 /// <summary>
@@ -287,6 +304,7 @@ public sealed class ValidationReport
     {
         _items.Add(new ValidationItem(name, isValid, helpText));
     }
+
 }
 
 /// <summary>

@@ -21,6 +21,7 @@ using WK7Bot.Services.Interfaces;
 /// </summary>
 public class PollenBackgroundService : BackgroundService
 {
+    private readonly FeatureGate? _featureGate;
     private static readonly JsonSerializerOptions ForecastJsonOptions = new(JsonSerializerDefaults.Web);
     private static readonly Wk7BotJsonContext PollenJsonContext = new(ForecastJsonOptions);
 
@@ -52,6 +53,7 @@ public class PollenBackgroundService : BackgroundService
     /// <param name="options">The strongly-typed bot options.</param>
     /// <param name="logger">The logger instance.</param>
     /// <param name="timeProvider">Optional time source; defaults to the system clock.</param>
+    /// <param name="featureGate">Optional feature gate; runtime overrides take precedence over the bound feature options.</param>
     public PollenBackgroundService(
         IServiceScopeFactory scopeFactory,
         DiscordSocketClient discordClient,
@@ -59,8 +61,9 @@ public class PollenBackgroundService : BackgroundService
         IFeatureHealthTracker health,
         IOptions<Wk7BotOptions> options,
         ILogger<PollenBackgroundService> logger,
-        TimeProvider? timeProvider = null)
+        TimeProvider? timeProvider = null, FeatureGate? featureGate = null)
     {
+        _featureGate = featureGate;
         _scopeFactory = scopeFactory ?? throw new ArgumentNullException(nameof(scopeFactory));
         _discordClient = discordClient ?? throw new ArgumentNullException(nameof(discordClient));
         _pollenService = pollenService ?? throw new ArgumentNullException(nameof(pollenService));
@@ -73,7 +76,7 @@ public class PollenBackgroundService : BackgroundService
     /// <inheritdoc />
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        if (!_options.Features.PollenAlertsEnabled)
+        if (!(_featureGate?.IsEnabled(FeatureKeys.PollenAlerts) ?? _options.Features.PollenAlertsEnabled))
         {
             _logger.LogInformation("Pollen background service is disabled via feature options.");
             return;

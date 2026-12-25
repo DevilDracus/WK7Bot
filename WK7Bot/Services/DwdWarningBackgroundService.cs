@@ -19,6 +19,7 @@ using WK7Bot.Services.Interfaces;
 /// </summary>
 public class DwdWarningBackgroundService : BackgroundService
 {
+    private readonly FeatureGate? _featureGate;
     /// <summary>
     /// Name of the channel the warnings are posted to; created when missing.
     /// </summary>
@@ -50,14 +51,16 @@ public class DwdWarningBackgroundService : BackgroundService
     /// <param name="health">The feature health tracker recording the outcome of each poll pass.</param>
     /// <param name="options">The strongly-typed application configuration options.</param>
     /// <param name="logger">The logger instance for background execution diagnostics.</param>
+    /// <param name="featureGate">Optional feature gate; runtime overrides take precedence over the bound feature options.</param>
     public DwdWarningBackgroundService(
         IServiceScopeFactory scopeFactory,
         DiscordSocketClient discordClient,
         IDwdWarningService warningSource,
         IFeatureHealthTracker health,
         IOptions<Wk7BotOptions> options,
-        ILogger<DwdWarningBackgroundService> logger)
+        ILogger<DwdWarningBackgroundService> logger, FeatureGate? featureGate = null)
     {
+        _featureGate = featureGate;
         _scopeFactory = scopeFactory ?? throw new ArgumentNullException(nameof(scopeFactory));
         _discordClient = discordClient ?? throw new ArgumentNullException(nameof(discordClient));
         _warningSource = warningSource ?? throw new ArgumentNullException(nameof(warningSource));
@@ -74,7 +77,7 @@ public class DwdWarningBackgroundService : BackgroundService
     /// <returns>A task representing the background execution process.</returns>
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        if (!_options.Features.DwdWarningEnabled)
+        if (!(_featureGate?.IsEnabled(FeatureKeys.DwdWarning) ?? _options.Features.DwdWarningEnabled))
         {
             _logger.LogInformation("DWD warning background service is disabled via feature options.");
             return;

@@ -17,6 +17,7 @@ using WK7Bot.Services.Interfaces;
 /// </summary>
 public class WeekendDigestBackgroundService : BackgroundService
 {
+    private readonly FeatureGate? _featureGate;
     /// <summary>
     /// Dispatch kind used for restart-safe duplicate suppression.
     /// </summary>
@@ -55,6 +56,7 @@ public class WeekendDigestBackgroundService : BackgroundService
     /// <param name="options">The strongly-typed application configuration options.</param>
     /// <param name="logger">The logging service instance for background execution diagnostics.</param>
     /// <param name="dispatcher">The guild-level digest dispatcher that handles channel resolution and posting.</param>
+    /// <param name="featureGate">Optional feature gate; runtime overrides take precedence over the bound feature options.</param>
     public WeekendDigestBackgroundService(
         IServiceScopeFactory scopeFactory,
         DiscordSocketClient discordClient,
@@ -63,8 +65,9 @@ public class WeekendDigestBackgroundService : BackgroundService
         IFeatureHealthTracker health,
         IOptions<Wk7BotOptions> options,
         ILogger<WeekendDigestBackgroundService> logger,
-        WeekendDigestDispatcher dispatcher)
+        WeekendDigestDispatcher dispatcher, FeatureGate? featureGate = null)
     {
+        _featureGate = featureGate;
         _scopeFactory = scopeFactory ?? throw new ArgumentNullException(nameof(scopeFactory));
         _discordClient = discordClient ?? throw new ArgumentNullException(nameof(discordClient));
         _eventSource = eventSource ?? throw new ArgumentNullException(nameof(eventSource));
@@ -82,7 +85,7 @@ public class WeekendDigestBackgroundService : BackgroundService
     /// <returns>A task representing the background execution process.</returns>
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        if (!_options.Features.WeekendDigestEnabled)
+        if (!(_featureGate?.IsEnabled(FeatureKeys.WeekendDigest) ?? _options.Features.WeekendDigestEnabled))
         {
             _logger.LogInformation("Weekend digest background service is disabled via feature options.");
             return;

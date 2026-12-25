@@ -46,17 +46,23 @@ public class AccountLinkService : IAccountLinkService
             return new AccountLinkResult(false, "Kein gültiger Steam-Account gefunden. Nutze eine SteamID64, eine Profil-URL oder eine Wishlist-URL.");
         }
 
+        // Re-linking with a plain ID or profile URL used to blank a previously stored wishlist URL.
+        var existing = await _repository.GetAsync(discordUserId, AccountProviders.Steam, cancellationToken).ConfigureAwait(false);
+        var wishlistUrl = input.Contains("wishlist", StringComparison.OrdinalIgnoreCase)
+            ? input
+            : existing?.WishlistUrl;
+
         await _repository.UpsertAsync(new UserAccountLink
         {
             DiscordUserId = discordUserId,
             Provider = AccountProviders.Steam,
             ExternalId = steamId,
-            DisplayName = null,
-            WishlistUrl = input.Contains("wishlist", StringComparison.OrdinalIgnoreCase) ? input : null,
+            DisplayName = existing?.DisplayName,
+            WishlistUrl = wishlistUrl,
             LinkedAt = DateTime.UtcNow
         }, cancellationToken).ConfigureAwait(false);
 
-        await MirrorSteamMappingAsync(discordUserId, steamId, input.Contains("wishlist", StringComparison.OrdinalIgnoreCase) ? input : null, cancellationToken).ConfigureAwait(false);
+        await MirrorSteamMappingAsync(discordUserId, steamId, wishlistUrl, cancellationToken).ConfigureAwait(false);
         return new AccountLinkResult(true, $"Steam-Account verknüpft: `{steamId}`.", steamId);
     }
 
@@ -184,8 +190,46 @@ public class AccountLinkService : IAccountLinkService
     }
 
     /// <inheritdoc />
-    public Task<IReadOnlyList<UserAccountLink>> GetLinksAsync(ulong discordUserId, CancellationToken cancellationToken = default)
-        => _repository.GetForUserAsync(discordUserId, cancellationToken);
+    public async Task<IReadOnlyList<UserAccountLink>> GetLinksAsync(ulong discordUserId, CancellationToken cancellationToken = default)
+    {
+        var links = (await _repository.GetForUserAsync(discordUserId, cancellationToken).ConfigureAwait(false)).ToList();
+        var options = _options.Value;
+
+        // /link-status used to list only the runtime table, so accounts configured by hand in
+        // options.json (discord_steam_mappings / discord_battlenet_mappings) did not appear even
+        // though every feature resolved them through the shared resolver.
+        var steamMapping = options.DiscordSteamMappings.FirstOrDefault(m =>
+            ulong.TryParse(m.DiscordUserId, out var id) && id == discordUserId && !string.IsNullOrWhiteSpace(m.SteamId));
+        if (steamMapping is not null
+            && !links.Any(l => string.Equals(l.Provider, AccountProviders.Steam, StringComparison.OrdinalIgnoreCase)))
+        {
+            links.Add(new UserAccountLink
+            {
+                DiscordUserId = discordUserId,
+                Provider = AccountProviders.Steam,
+                ExternalId = steamMapping.SteamId,
+                WishlistUrl = steamMapping.WishlistUrl,
+                LinkedAt = DateTime.UtcNow
+            });
+        }
+
+        var battleNetMapping = options.DiscordBattleNetMappings.FirstOrDefault(m =>
+            ulong.TryParse(m.DiscordUserId, out var id) && id == discordUserId && !string.IsNullOrWhiteSpace(m.RefreshToken));
+        if (battleNetMapping is not null
+            && !links.Any(l => string.Equals(l.Provider, AccountProviders.BattleNet, StringComparison.OrdinalIgnoreCase)))
+        {
+            links.Add(new UserAccountLink
+            {
+                DiscordUserId = discordUserId,
+                Provider = AccountProviders.BattleNet,
+                ExternalId = battleNetMapping.BattleTag ?? "Battle.net",
+                Region = battleNetMapping.Region,
+                LinkedAt = DateTime.UtcNow
+            });
+        }
+
+        return links;
+    }
 
     private async Task<string?> ResolveSteamIdAsync(string input, CancellationToken cancellationToken)
     {
