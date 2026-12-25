@@ -19,13 +19,20 @@ using WK7Bot.Services.Interfaces;
 public class AchievementUnlockDigestBackgroundService : BackgroundService
 {
     /// <summary>Polling cadence for the digest.</summary>
-    private static readonly TimeSpan PollInterval = TimeSpan.FromMinutes(30);
+    private static readonly TimeSpan PollInterval = TimeSpan.FromMinutes(15);
 
     /// <summary>Most achievements announced in one cycle, so a backlog cannot flood the channel.</summary>
     private const int MaxAchievementsPerDigest = 25;
 
     /// <summary>Embeds per message; Discord rejects more than ten in one message.</summary>
     private const int EmbedsPerMessage = 10;
+
+    /// <summary>
+    /// How far back an unlock may lie and still be announced. Without this, the first pass for a
+    /// newly linked account treated every achievement the account had ever unlocked — often years
+    /// old — as new, because no baseline rows existed for it yet.
+    /// </summary>
+    private static readonly TimeSpan AnnouncementLookback = TimeSpan.FromDays(7);
 
     private readonly IServiceScopeFactory _scopeFactory;
     private readonly DiscordSocketClient _discordClient;
@@ -121,6 +128,7 @@ public class AchievementUnlockDigestBackgroundService : BackgroundService
         }
 
         List<PendingUnlock> pending = [];
+        HashSet<(ulong User, string SteamId, uint AppId, string ApiName)> pendingKeys = [];
 
         foreach (var link in steamLinks)
         {
@@ -184,10 +192,29 @@ public class AchievementUnlockDigestBackgroundService : BackgroundService
 
                     if (isNew)
                     {
-                        // Deliberately not written to the baseline yet: the row is created only once
-                        // the unlock has actually been posted. Writing it here marked everything
-                        // beyond the per-cycle cap as seen and dropped it for good.
-                        pending.Add(new PendingUnlock(link.DiscordUserId, steamId, game.AppId, gameName, achievement));
+                        if (ShouldAnnounce(achievement.UnlockTime, now, AnnouncementLookback)
+                            && pendingKeys.Add((link.DiscordUserId, steamId, game.AppId, achievement.ApiName)))
+                        {
+                            // Deliberately not written to the baseline yet: the row is created only
+                            // once the unlock has actually been posted. Writing it here marked
+                            // everything beyond the per-cycle cap as seen and dropped it for good.
+                            pending.Add(new PendingUnlock(link.DiscordUserId, steamId, game.AppId, gameName, achievement));
+                        }
+                        else
+                        {
+                            // Too old, has no unlock timestamp Steam can vouch for, or already queued
+                            // in this pass. Record it as seen so the next pass never reconsiders it.
+                            knownRows.Add(new SteamAchievementBaseline
+                            {
+                                DiscordUserId = link.DiscordUserId,
+                                SteamId = steamId,
+                                AppId = game.AppId,
+                                ApiName = achievement.ApiName,
+                                Achieved = true,
+                                UnlockTime = achievement.UnlockTime?.UtcDateTime,
+                                LastChecked = now
+                            });
+                        }
                     }
                     else
                     {
@@ -236,15 +263,20 @@ public class AchievementUnlockDigestBackgroundService : BackgroundService
 
         List<PendingUnlock> selected = SelectFairAnnouncements(pending, item => item.DiscordUserId, MaxAchievementsPerDigest);
 
+        int posted = 0;
+
         try
         {
-            int posted = 0;
-
             foreach (var chunk in selected.Chunk(EmbedsPerMessage))
             {
                 var embeds = chunk.Select(BuildAchievementEmbed).ToArray();
                 await channel.SendMessageAsync(embeds: embeds).ConfigureAwait(false);
                 posted += embeds.Length;
+
+                // Record each chunk as soon as it landed. Recording only after the whole loop
+                // meant a failure on a later message threw the batch away and the already-posted
+                // achievements were announced again on the next pass.
+                await RecordAnnouncedAsync(baselineRepository, chunk, cancellationToken).ConfigureAwait(false);
             }
 
             _logger.LogInformation(
@@ -255,13 +287,26 @@ public class AchievementUnlockDigestBackgroundService : BackgroundService
         }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "Failed to post achievement unlock digest to {Channel}; unlocks stay pending for the next cycle.", channel.Name);
-            return;
+            _logger.LogError(
+                ex,
+                "Failed to post achievement unlock digest to {Channel} after {Posted} announcement(s); the rest stay pending for the next cycle.",
+                channel.Name,
+                posted);
         }
+    }
 
-        // Only what was actually announced becomes baseline. Pending unlocks beyond the cap are not
-        // written, so the next cycle announces them instead of losing them.
-        foreach (var group in selected.GroupBy(item => (item.DiscordUserId, item.SteamId, item.AppId)))
+    /// <summary>
+    /// Persists the achievements that were just announced as seen so they are never posted twice.
+    /// </summary>
+    /// <param name="baselineRepository">The baseline repository.</param>
+    /// <param name="announced">The unlocks contained in a message that was delivered.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    private async Task RecordAnnouncedAsync(
+        ISteamAchievementBaselineRepository baselineRepository,
+        IReadOnlyList<PendingUnlock> announced,
+        CancellationToken cancellationToken)
+    {
+        foreach (var group in announced.GroupBy(item => (item.DiscordUserId, item.SteamId, item.AppId)))
         {
             List<SteamAchievementBaseline> rows = group
                 .Select(item => new SteamAchievementBaseline
@@ -286,6 +331,18 @@ public class AchievementUnlockDigestBackgroundService : BackgroundService
             }
         }
     }
+
+    /// <summary>
+    /// Determines whether an unlock is recent enough to announce. An unlock Steam reports without
+    /// a timestamp (the privacy fallback path) is still announced, since the baseline is what
+    /// prevents repeats; only a dated unlock older than the window is treated as history.
+    /// </summary>
+    /// <param name="unlockTime">The unlock timestamp reported by Steam, if any.</param>
+    /// <param name="nowUtc">The current UTC time.</param>
+    /// <param name="lookback">The maximum age of an announceable unlock.</param>
+    /// <returns><see langword="true"/> when the unlock is undated or lies within the lookback window.</returns>
+    internal static bool ShouldAnnounce(DateTimeOffset? unlockTime, DateTime nowUtc, TimeSpan lookback)
+        => unlockTime is null || unlockTime.Value.UtcDateTime >= nowUtc - lookback;
 
     /// <summary>
     /// Picks at most <paramref name="limit"/> unlocks, taking turns across users so one account

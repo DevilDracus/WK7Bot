@@ -160,4 +160,39 @@ public class AchievementUnlockDigestBackgroundServiceTests
         // the first three picks must be one per user, no user starved by the larger backlog
         Assert.Equal(new[] { 1UL, 2UL, 3UL }, selected.Take(3).Select(s => s.User).ToArray());
     }
+
+    [Fact]
+    public void ShouldAnnounce_RecentUnlock_ReturnsTrue()
+    {
+        var now = new DateTime(2026, 12, 25, 12, 0, 0, DateTimeKind.Utc);
+        var unlock = new DateTimeOffset(now.AddDays(-2));
+
+        Assert.True(AchievementUnlockDigestBackgroundService.ShouldAnnounce(unlock, now, TimeSpan.FromDays(7)));
+    }
+
+    [Fact]
+    public void ShouldAnnounce_UnlockOlderThanAWeek_ReturnsFalse()
+    {
+        var now = new DateTime(2026, 12, 25, 12, 0, 0, DateTimeKind.Utc);
+        var unlock = new DateTimeOffset(now.AddDays(-7).AddSeconds(-1));
+
+        Assert.False(AchievementUnlockDigestBackgroundService.ShouldAnnounce(unlock, now, TimeSpan.FromDays(7)));
+    }
+
+    [Fact]
+    public void ShouldAnnounce_YearOldUnlock_ReturnsFalse()
+    {
+        var now = new DateTime(2026, 12, 25, 12, 0, 0, DateTimeKind.Utc);
+        var unlock = DateTimeOffset.FromUnixTimeSeconds(1_300_000_000);
+
+        Assert.False(AchievementUnlockDigestBackgroundService.ShouldAnnounce(unlock, now, TimeSpan.FromDays(7)));
+    }
+
+    [Fact]
+    public void ShouldAnnounce_MissingUnlockTime_ReturnsTrue()
+    {
+        var now = new DateTime(2026, 12, 25, 12, 0, 0, DateTimeKind.Utc);
+
+        Assert.True(AchievementUnlockDigestBackgroundService.ShouldAnnounce(null, now, TimeSpan.FromDays(7)));
+    }
 }

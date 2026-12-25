@@ -110,9 +110,9 @@ public class GameNightModuleTests
         var scheduledEventService = Mock.Of<IDiscordScheduledEventService>();
         var logger = NullLogger<GameNightModule>.Instance;
 
-        Assert.Throws<ArgumentNullException>(() => new GameNightModule(null!, scheduledEventService, null, null, logger));
-        Assert.Throws<ArgumentNullException>(() => new GameNightModule(repository, null!, null, null, logger));
-        Assert.Throws<ArgumentNullException>(() => new GameNightModule(repository, scheduledEventService, null, null, null!));
+        Assert.Throws<ArgumentNullException>(() => new GameNightModule(null!, scheduledEventService, null, null!, logger));
+        Assert.Throws<ArgumentNullException>(() => new GameNightModule(repository, null!, null, null!, logger));
+        Assert.Throws<ArgumentNullException>(() => new GameNightModule(repository, scheduledEventService, null, null!, null!));
     }
 
     [Fact]
