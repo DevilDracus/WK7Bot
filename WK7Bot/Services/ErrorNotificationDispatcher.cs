@@ -26,7 +26,6 @@ public class ErrorNotificationDispatcher : BackgroundService
     /// <summary>
     /// Name of the channel the reports are posted to; created when missing.
     /// </summary>
-    public const string TargetChannelName = "🤖WK7Errors❗";
 
     /// <summary>
     /// Topic of the auto-created error channel.
@@ -222,7 +221,7 @@ public class ErrorNotificationDispatcher : BackgroundService
             : ChannelResolver.TryGetOrCreateFeatureChannelAsync(
                 guild,
                 currentUser.Id,
-                TargetChannelName,
+                _options.ErrorChannelName,
                 ChannelTopic,
                 _logger);
     }

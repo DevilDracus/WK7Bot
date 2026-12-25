@@ -31,9 +31,9 @@ public class GameNightModuleTests
             IGameNightRepository repository,
             IDiscordScheduledEventService scheduledEventService,
             IReminderRepository? reminderRepository,
-            IOptions<ServersOptions>? serversOptions,
+            IOptions<Wk7BotOptions> options,
             ILogger<GameNightModule> logger)
-            : base(repository, scheduledEventService, reminderRepository, serversOptions, logger)
+            : base(repository, scheduledEventService, reminderRepository, options, logger)
         {
         }
 
@@ -74,7 +74,7 @@ public class GameNightModuleTests
         Mock<IGameNightRepository>? repository = null,
         Mock<IDiscordScheduledEventService>? scheduledEventService = null,
         Mock<IReminderRepository>? reminderRepository = null,
-        IOptions<ServersOptions>? serversOptions = null,
+        IOptions<Wk7BotOptions>? options = null,
         ulong guildId = 1,
         ulong userId = 100)
     {
@@ -82,7 +82,7 @@ public class GameNightModuleTests
             repository?.Object ?? Mock.Of<IGameNightRepository>(),
             scheduledEventService?.Object ?? Mock.Of<IDiscordScheduledEventService>(),
             reminderRepository?.Object,
-            serversOptions,
+            options ?? Microsoft.Extensions.Options.Options.Create(new Wk7BotOptions()),
             NullLogger<GameNightModule>.Instance)
         {
             ReturnedChannel = Mock.Of<ITextChannel>(c => c.Id == 98765UL)
@@ -145,8 +145,8 @@ public class GameNightModuleTests
     [Fact]
     public async Task CreateAsync_ReportsNotAllowed_WhenWrongGuild()
     {
-        var serversOptions = Microsoft.Extensions.Options.Options.Create(new ServersOptions { Wk7ServerId = "999" });
-        var module = CreateModule(serversOptions: serversOptions, guildId: 1);
+        var options = Microsoft.Extensions.Options.Options.Create(new Wk7BotOptions { Servers = new ServersOptions { Wk7ServerId = "999" } });
+        var module = CreateModule(options: options, guildId: 1);
 
         await module.CreateAsync();
 
@@ -238,8 +238,8 @@ public class GameNightModuleTests
     [Fact]
     public async Task RescheduleAsync_ReportsNotAllowed_WhenWrongGuild()
     {
-        var serversOptions = Microsoft.Extensions.Options.Options.Create(new ServersOptions { Wk7ServerId = "999" });
-        var module = CreateModule(serversOptions: serversOptions, guildId: 1);
+        var options = Microsoft.Extensions.Options.Options.Create(new Wk7BotOptions { Servers = new ServersOptions { Wk7ServerId = "999" } });
+        var module = CreateModule(options: options, guildId: 1);
 
         await module.RescheduleAsync("Fri 20:00");
 
@@ -324,8 +324,8 @@ public class GameNightModuleTests
     [Fact]
     public async Task CloseAsync_ReportsNotAllowed_WhenWrongGuild()
     {
-        var serversOptions = Microsoft.Extensions.Options.Options.Create(new ServersOptions { Wk7ServerId = "999" });
-        var module = CreateModule(serversOptions: serversOptions, guildId: 1);
+        var options = Microsoft.Extensions.Options.Options.Create(new Wk7BotOptions { Servers = new ServersOptions { Wk7ServerId = "999" } });
+        var module = CreateModule(options: options, guildId: 1);
 
         await module.CloseAsync();
 

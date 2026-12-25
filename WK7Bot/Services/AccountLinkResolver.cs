@@ -38,7 +38,7 @@ public class AccountLinkResolver : IAccountLinkResolver
 
         foreach (var link in await _repository.GetAllAsync(cancellationToken).ConfigureAwait(false))
         {
-            if (link.Provider == AccountProviders.Steam && !string.IsNullOrWhiteSpace(link.ExternalId))
+            if (string.Equals(link.Provider, AccountProviders.Steam, StringComparison.OrdinalIgnoreCase) && !string.IsNullOrWhiteSpace(link.ExternalId))
             {
                 merged[link.DiscordUserId] = (link.ExternalId, link.WishlistUrl);
             }
@@ -68,7 +68,7 @@ public class AccountLinkResolver : IAccountLinkResolver
 
         foreach (var link in await _repository.GetAllAsync(cancellationToken).ConfigureAwait(false))
         {
-            if (link.Provider == AccountProviders.BattleNet && !string.IsNullOrWhiteSpace(link.RefreshToken))
+            if (string.Equals(link.Provider, AccountProviders.BattleNet, StringComparison.OrdinalIgnoreCase) && !string.IsNullOrWhiteSpace(link.RefreshToken))
             {
                 merged[link.DiscordUserId] = new BattleNetAccountLink(link.DiscordUserId, link.RefreshToken!, link.Region, link.ExternalId);
             }
@@ -106,11 +106,11 @@ public class AccountLinkResolver : IAccountLinkResolver
 
         foreach (var link in allLinks)
         {
-            if (link.Provider == AccountProviders.Steam && !string.IsNullOrWhiteSpace(link.ExternalId))
+            if (string.Equals(link.Provider, AccountProviders.Steam, StringComparison.OrdinalIgnoreCase) && !string.IsNullOrWhiteSpace(link.ExternalId))
             {
                 steamMerged[link.DiscordUserId] = (link.ExternalId, link.WishlistUrl);
             }
-            else if (link.Provider == AccountProviders.BattleNet && !string.IsNullOrWhiteSpace(link.RefreshToken))
+            else if (string.Equals(link.Provider, AccountProviders.BattleNet, StringComparison.OrdinalIgnoreCase) && !string.IsNullOrWhiteSpace(link.RefreshToken))
             {
                 battleNetMerged[link.DiscordUserId] = new BattleNetAccountLink(link.DiscordUserId, link.RefreshToken!, link.Region, link.ExternalId);
             }

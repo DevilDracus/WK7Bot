@@ -35,7 +35,7 @@ public class SpontanTreffModuleTests
         public ulong PostedMessageId { get; } = 424242;
 
         public TestSpontanTreffModule(ISpontanTreffRepository repository, ITextChannel? channel, bool denyPingOnce = false)
-            : base(repository, new Mock<IDiscordScheduledEventService>().Object, NullLogger<SpontanTreffModule>.Instance)
+            : base(repository, new Mock<IDiscordScheduledEventService>().Object, Microsoft.Extensions.Options.Options.Create(new WK7Bot.Options.Wk7BotOptions()), NullLogger<SpontanTreffModule>.Instance)
         {
             _channel = channel;
             _denyPingOnce = denyPingOnce;
@@ -279,7 +279,7 @@ public class SpontanTreffModuleTests
         public List<string> Followups { get; } = new();
 
         public ThrowingModule(ISpontanTreffRepository repository)
-            : base(repository, new Mock<IDiscordScheduledEventService>().Object, NullLogger<SpontanTreffModule>.Instance)
+            : base(repository, new Mock<IDiscordScheduledEventService>().Object, Microsoft.Extensions.Options.Options.Create(new WK7Bot.Options.Wk7BotOptions()), NullLogger<SpontanTreffModule>.Instance)
         {
         }
 

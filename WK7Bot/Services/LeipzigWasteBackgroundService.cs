@@ -17,7 +17,6 @@ namespace WK7Bot.Services;
 /// </summary>
 public class LeipzigWasteBackgroundService : BackgroundService
 {
-    private const string TargetChannelName = "🗑️leipzig-waste";
 
     /// <summary>Hour of day (local) at which the daily waste confirmation is dispatched.</summary>
     private const int DailyNotificationHour = 8;
@@ -218,7 +217,13 @@ public class LeipzigWasteBackgroundService : BackgroundService
 
             try
             {
-                await PostToWasteChannelAsync(channel, embed).ConfigureAwait(false);
+                bool posted = await PostToWasteChannelAsync(channel, embed).ConfigureAwait(false);
+                if (!posted)
+                {
+                    _logger.LogWarning("Posting the waste reminder to guild {GuildId} failed; will retry.", guildId);
+                    continue;
+                }
+
                 deliveredGuildIds.Add(guildId);
             }
             catch (Exception) when (!cancellationToken.IsCancellationRequested)
@@ -344,7 +349,7 @@ public class LeipzigWasteBackgroundService : BackgroundService
             : ChannelResolver.TryGetOrCreateFeatureChannelAsync(
                 guild,
                 _discordClient.CurrentUser?.Id ?? 0,
-                TargetChannelName,
+                _options.LeipzigWasteChannelName,
                 "Benachrichtigungen und Bestätigungen zur Stadtreinigung Leipzig Müllabholung.",
                 _logger,
                 allowReactions: true);
@@ -356,6 +361,6 @@ public class LeipzigWasteBackgroundService : BackgroundService
     /// <param name="channel">The channel that receives the embed.</param>
     /// <param name="embed">The embed to publish.</param>
     /// <returns>A task that completes once the message has been sent.</returns>
-    protected virtual Task PostToWasteChannelAsync(ITextChannel channel, Embed embed)
+    protected virtual Task<bool> PostToWasteChannelAsync(ITextChannel channel, Embed embed)
         => CardSender.SendCardAsync(channel, CardBuilder.FromEmbed(embed), embed, _logger);
 }

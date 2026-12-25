@@ -152,7 +152,13 @@ public class PollenBackgroundService : BackgroundService
                 continue;
             }
 
-            await PostToPollenChannelAsync(channel, embed, stoppingToken).ConfigureAwait(false);
+            bool posted = await PostToPollenChannelAsync(channel, embed, stoppingToken).ConfigureAwait(false);
+            if (!posted)
+            {
+                _logger.LogWarning("Posting the pollen/UV embed to guild {GuildId} failed; will retry.", guildId);
+                continue;
+            }
+
             postedGuildIds.Add(guildId);
         }
 
@@ -194,7 +200,7 @@ public class PollenBackgroundService : BackgroundService
     /// <param name="embed">The embed to publish.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>A task that completes once the message has been sent.</returns>
-    protected virtual Task PostToPollenChannelAsync(ITextChannel channel, Embed embed, CancellationToken cancellationToken)
+    protected virtual Task<bool> PostToPollenChannelAsync(ITextChannel channel, Embed embed, CancellationToken cancellationToken)
         => CardSender.SendCardAsync(channel, CardBuilder.FromEmbed(embed), embed, _logger, cancellationToken);
 
     /// <summary>Parses an <c>HH:mm</c> time-of-day option.</summary>
@@ -223,7 +229,10 @@ public class PollenBackgroundService : BackgroundService
 
         if (current is null)
         {
-            return true;
+            // Pollen feed unavailable: the embed then holds only the UV index, which moves slowly.
+            // Posting whenever the forecast is null re-sent that same UV embed every tick, so a
+            // missing forecast now counts as at most one post per day.
+            return last.LastPostedDate.Date < today.Date;
         }
 
         var daysSince = (today.Date - last.LastPostedDate.Date).Days;

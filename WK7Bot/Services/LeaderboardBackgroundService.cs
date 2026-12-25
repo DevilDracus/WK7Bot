@@ -88,7 +88,9 @@ public class LeaderboardBackgroundService : BackgroundService
             _discordClient.Guilds.Select(g => g.Id),
             _logger);
 
-        foreach (var guildId in targetGuildIds)
+        bool postedAny = false;
+
+            foreach (var guildId in targetGuildIds)
         {
             var guild = _discordClient.GetGuild(guildId);
             if (guild is null)
@@ -123,9 +125,16 @@ public class LeaderboardBackgroundService : BackgroundService
                 embed.AddField($"#{entry.Rank} {entry.DisplayName}", $"{entry.Value}" + (string.IsNullOrWhiteSpace(entry.Detail) ? string.Empty : $" · {entry.Detail}"), inline: false);
             }
 
-            await CardSender.SendCardAsync(channel, CardBuilder.FromEmbed(embed.Build()), embed.Build(), _logger, cancellationToken).ConfigureAwait(false);
+            if (await CardSender.SendCardAsync(channel, CardBuilder.FromEmbed(embed.Build()), embed.Build(), _logger, cancellationToken).ConfigureAwait(false))
+            {
+                postedAny = true;
+            }
         }
 
-        _lastPostedWeek = week;
+        // Only a delivered leaderboard consumes the week; an empty result or a failed send is retried.
+        if (postedAny)
+        {
+            _lastPostedWeek = week;
+        }
     }
 }

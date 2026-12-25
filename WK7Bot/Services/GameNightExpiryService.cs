@@ -110,7 +110,7 @@ public class GameNightExpiryService : BackgroundService
                         var end = start.AddHours(2);
                         try
                         {
-                            await scheduledEventService.CreateAsync(guild, $"Game Night: {gn.Title ?? "Spieleabend"}", $"Slot: {best.Label}", best.Label, new DateTimeOffset(start), new DateTimeOffset(end), "game_night");
+                            await scheduledEventService.CreateAsync(guild, $"Game Night: {gn.Title ?? "Spieleabend"}", $"Slot: {best.Label}", best.Label, ToUtcOffset(start), ToUtcOffset(end), "game_night");
                         }
                         catch (Exception ex) { _logger.LogWarning(ex, "Failed to create scheduled event for game night {GameNightId}.", gn.Id); }
                     }
@@ -166,4 +166,13 @@ public class GameNightExpiryService : BackgroundService
         });
     }
 
+    /// <summary>
+    /// Interprets a stored timestamp as UTC. EF Core returns SQLite DateTimes with
+    /// <see cref="DateTimeKind.Unspecified"/>, and <c>new DateTimeOffset(value)</c> would apply the
+    /// host's local offset — shifting native Discord events by an hour or two in CET.
+    /// </summary>
+    /// <param name="value">The stored UTC timestamp.</param>
+    /// <returns>The timestamp with the UTC offset.</returns>
+    private static DateTimeOffset ToUtcOffset(DateTime value)
+        => new(DateTime.SpecifyKind(value, DateTimeKind.Utc));
 }

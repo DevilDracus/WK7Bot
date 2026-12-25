@@ -31,6 +31,7 @@ public class AchievementUnlockDigestBackgroundService : BackgroundService
     private readonly DiscordSocketClient _discordClient;
     private readonly ISteamService _steamService;
     private readonly IFeatureHealthTracker _health;
+    private readonly FeatureGate _featureGate;
     private readonly Wk7BotOptions _options;
     private readonly ILogger<AchievementUnlockDigestBackgroundService> _logger;
 
@@ -40,6 +41,7 @@ public class AchievementUnlockDigestBackgroundService : BackgroundService
         DiscordSocketClient discordClient,
         ISteamService steamService,
         IFeatureHealthTracker health,
+        FeatureGate featureGate,
         IOptions<Wk7BotOptions> options,
         ILogger<AchievementUnlockDigestBackgroundService> logger)
     {
@@ -47,6 +49,7 @@ public class AchievementUnlockDigestBackgroundService : BackgroundService
         _discordClient = discordClient ?? throw new ArgumentNullException(nameof(discordClient));
         _steamService = steamService ?? throw new ArgumentNullException(nameof(steamService));
         _health = health ?? throw new ArgumentNullException(nameof(health));
+        _featureGate = featureGate ?? throw new ArgumentNullException(nameof(featureGate));
         _options = options?.Value ?? throw new ArgumentNullException(nameof(options));
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
     }
@@ -54,6 +57,12 @@ public class AchievementUnlockDigestBackgroundService : BackgroundService
     /// <inheritdoc />
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
+        if (!_featureGate.IsEnabled(FeatureKeys.AchievementDigest))
+        {
+            _logger.LogInformation("Achievement unlock digest is disabled via feature options.");
+            return;
+        }
+
         if (string.IsNullOrWhiteSpace(_options.SteamApiKey))
         {
             _logger.LogWarning("Achievement unlock digest is enabled but no Steam API key is configured.");

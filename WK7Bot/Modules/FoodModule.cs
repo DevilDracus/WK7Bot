@@ -5,6 +5,8 @@ using System.Linq;
 using System.Threading.Tasks;
 using Discord;
 using Discord.Interactions;
+using Microsoft.Extensions.Options;
+using WK7Bot.Options;
 using Microsoft.Extensions.Logging;
 using WK7Bot.Core.Exceptions;
 using WK7Bot.Core.Interfaces;
@@ -23,6 +25,7 @@ public class FoodModule : BotModuleBase
     private readonly IOpenFoodFactsService _openFoodFactsService;
     private readonly IRandomSource _randomSource;
     private readonly CommandRateLimiter _rateLimiter;
+    private readonly Wk7BotOptions _options;
     private readonly ILogger<FoodModule> _logger;
 
     /// <summary>
@@ -30,7 +33,6 @@ public class FoodModule : BotModuleBase
     /// </summary>
     protected override ILogger Logger => _logger;
 
-    private const string TargetChannelName = "🍎food";
 
     /// <summary>Cooldown for recipe search commands (web search + Gemini formatting).</summary>
     private static readonly TimeSpan RecipeCooldown = TimeSpan.FromMinutes(1);
@@ -58,9 +60,11 @@ public class FoodModule : BotModuleBase
         IRecipeSearchService recipeSearchService,
         IOpenFoodFactsService openFoodFactsService,
         CommandRateLimiter rateLimiter,
+        IOptions<Wk7BotOptions> options,
         ILogger<FoodModule> logger,
         IRandomSource? randomSource = null)
     {
+        _options = options?.Value ?? throw new ArgumentNullException(nameof(options));
         _geminiFoodService = geminiFoodService ?? throw new ArgumentNullException(nameof(geminiFoodService));
         _recipeSearchService = recipeSearchService ?? throw new ArgumentNullException(nameof(recipeSearchService));
         _openFoodFactsService = openFoodFactsService ?? throw new ArgumentNullException(nameof(openFoodFactsService));
@@ -83,7 +87,7 @@ public class FoodModule : BotModuleBase
         return await ChannelResolver.TryGetOrCreateFeatureChannelAsync(
             Context.Guild,
             Context.Client.CurrentUser?.Id ?? 0,
-            TargetChannelName,
+            _options.FoodChannelName,
             "Food publishing channel",
             _logger);
     }
@@ -128,7 +132,7 @@ public class FoodModule : BotModuleBase
 
             if (targetChannel == null)
             {
-                await FollowupAsync($"❌ Der Kanal `#{TargetChannelName}` wurde auf diesem Server nicht gefunden.", ephemeral: true).ConfigureAwait(false);
+                await FollowupAsync($"❌ Der Kanal `#{_options.FoodChannelName}` wurde auf diesem Server nicht gefunden.", ephemeral: true).ConfigureAwait(false);
                 return;
             }
 
@@ -189,7 +193,7 @@ public class FoodModule : BotModuleBase
 
             if (targetChannel == null)
             {
-                await FollowupAsync($"❌ Der Kanal `#{TargetChannelName}` wurde auf diesem Server nicht gefunden.", ephemeral: true).ConfigureAwait(false);
+                await FollowupAsync($"❌ Der Kanal `#{_options.FoodChannelName}` wurde auf diesem Server nicht gefunden.", ephemeral: true).ConfigureAwait(false);
                 return;
             }
 
@@ -264,7 +268,7 @@ public class FoodModule : BotModuleBase
 
             if (targetChannel == null)
             {
-                await FollowupAsync($"❌ Der Kanal `#{TargetChannelName}` wurde auf diesem Server nicht gefunden.", ephemeral: true).ConfigureAwait(false);
+                await FollowupAsync($"❌ Der Kanal `#{_options.FoodChannelName}` wurde auf diesem Server nicht gefunden.", ephemeral: true).ConfigureAwait(false);
                 return;
             }
 
@@ -311,7 +315,7 @@ public class FoodModule : BotModuleBase
 
             if (targetChannel == null)
             {
-                await FollowupAsync($"❌ Der Kanal `#{TargetChannelName}` wurde auf diesem Server nicht gefunden.", ephemeral: true).ConfigureAwait(false);
+                await FollowupAsync($"❌ Der Kanal `#{_options.FoodChannelName}` wurde auf diesem Server nicht gefunden.", ephemeral: true).ConfigureAwait(false);
                 return;
             }
 

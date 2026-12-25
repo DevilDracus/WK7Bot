@@ -22,7 +22,7 @@ public class GameNightModule : BotModuleBase
     private readonly IGameNightRepository _repository;
     private readonly IDiscordScheduledEventService _scheduledEventService;
     private readonly IReminderRepository? _reminderRepository;
-    private readonly IOptions<ServersOptions>? _serversOptions;
+    private readonly IOptions<Wk7BotOptions> _options;
     private readonly ILogger<GameNightModule> _logger;
 
     protected override ILogger Logger => _logger;
@@ -31,13 +31,13 @@ public class GameNightModule : BotModuleBase
         IGameNightRepository repository,
         IDiscordScheduledEventService scheduledEventService,
         IReminderRepository? reminderRepository,
-        IOptions<ServersOptions>? serversOptions,
+        IOptions<Wk7BotOptions> options,
         ILogger<GameNightModule> logger)
     {
         _repository = repository ?? throw new ArgumentNullException(nameof(repository));
         _scheduledEventService = scheduledEventService ?? throw new ArgumentNullException(nameof(scheduledEventService));
         _reminderRepository = reminderRepository;
-        _serversOptions = serversOptions;
+        _options = options ?? throw new ArgumentNullException(nameof(options));
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
     }
 
@@ -55,7 +55,9 @@ public class GameNightModule : BotModuleBase
 
     private bool IsAllowedGuild()
     {
-        if (_serversOptions?.Value is { } opts && opts.TryGetWk7ServerId(out var wk7))
+        // Wk7BotOptions.Servers is the bound instance; IOptions<ServersOptions> resolved to an
+        // empty default and made this check always pass.
+        if (_options.Value.Servers.TryGetWk7ServerId(out var wk7))
         {
             return Context.Guild?.Id == wk7;
         }
@@ -297,8 +299,8 @@ public class GameNightModule : BotModuleBase
                     $"Game Night: {gn.Title ?? "Spieleabend"}",
                     $"Slot: {best.Label}",
                     best.Label,
-                    new DateTimeOffset(start),
-                    new DateTimeOffset(end),
+                    ToUtcOffset(start),
+                    ToUtcOffset(end),
                     "game_night");
             }
             catch (Exception ex) { _logger.LogWarning(ex, "Failed to create scheduled event for game night {GameNightId}.", gn.Id); }
@@ -329,4 +331,14 @@ public class GameNightModule : BotModuleBase
             }
         }
     }
+
+    /// <summary>
+    /// Interprets a stored timestamp as UTC. EF Core returns SQLite DateTimes with
+    /// <see cref="DateTimeKind.Unspecified"/>, and <c>new DateTimeOffset(value)</c> would apply the
+    /// host's local offset — shifting native Discord events by an hour or two in CET.
+    /// </summary>
+    /// <param name="value">The stored UTC timestamp.</param>
+    /// <returns>The timestamp with the UTC offset.</returns>
+    private static DateTimeOffset ToUtcOffset(DateTime value)
+        => new(DateTime.SpecifyKind(value, DateTimeKind.Utc));
 }

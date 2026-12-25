@@ -677,8 +677,9 @@ internal sealed class TestableFoodModule : FoodModule
         IRecipeSearchService recipeSearchService,
         IOpenFoodFactsService openFoodFactsService,
         CommandRateLimiter rateLimiter,
+        IOptions<Wk7BotOptions> options,
         ILogger<FoodModule> logger)
-        : base(geminiFoodService, recipeSearchService, openFoodFactsService, rateLimiter, logger) { }
+        : base(geminiFoodService, recipeSearchService, openFoodFactsService, rateLimiter, options, logger) { }
 
     protected override Task RespondAsync(string? text = null, Embed[]? embeds = null, bool isTTS = false, bool ephemeral = false, AllowedMentions? allowedMentions = null, RequestOptions? options = null, MessageComponent? components = null, Embed? embed = null, PollProperties? poll = null, MessageFlags flags = MessageFlags.None) =>
         Task.CompletedTask;
@@ -749,8 +750,8 @@ internal sealed class TestablePollModule : PollModule
 
 internal sealed class TestableSpontanTreffModule : SpontanTreffModule
 {
-    public TestableSpontanTreffModule(ISpontanTreffRepository repository, IDiscordScheduledEventService scheduledEventService, ILogger<SpontanTreffModule> logger)
-        : base(repository, scheduledEventService, logger) { }
+    public TestableSpontanTreffModule(ISpontanTreffRepository repository, IDiscordScheduledEventService scheduledEventService, IOptions<Wk7BotOptions> options, ILogger<SpontanTreffModule> logger)
+        : base(repository, scheduledEventService, options, logger) { }
 
     protected override Task DeferAsync(bool ephemeral, RequestOptions options) => Task.CompletedTask;
     protected override Task<IUserMessage> FollowupAsync(string text, Embed[] embeds, bool isTTS, bool ephemeral, AllowedMentions allowedMentions, RequestOptions options, MessageComponent components, Embed embed, PollProperties? poll = null, MessageFlags flags = MessageFlags.None) => Task.FromResult<IUserMessage>(null!);
@@ -856,9 +857,9 @@ internal sealed class TestableGameNightModule : GameNightModule
         IGameNightRepository repository,
         IDiscordScheduledEventService scheduledEventService,
         IReminderRepository? reminderRepository,
-        IOptions<ServersOptions>? serversOptions,
+        IOptions<Wk7BotOptions> options,
         ILogger<GameNightModule> logger)
-        : base(repository, scheduledEventService, reminderRepository, serversOptions, logger) { }
+        : base(repository, scheduledEventService, reminderRepository, options, logger) { }
 
     protected override Task RespondAsync(string? text = null, Embed[]? embeds = null, bool isTTS = false, bool ephemeral = false, AllowedMentions? allowedMentions = null, RequestOptions? options = null, MessageComponent? components = null, Embed? embed = null, PollProperties? poll = null, MessageFlags flags = MessageFlags.None) =>
         Task.CompletedTask;

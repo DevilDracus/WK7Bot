@@ -22,7 +22,6 @@ public class DwdWarningBackgroundService : BackgroundService
     /// <summary>
     /// Name of the channel the warnings are posted to; created when missing.
     /// </summary>
-    private const string TargetChannelName = "⛈️weather-warnings";
 
     /// <summary>
     /// How long posted dispatch records are kept before they are pruned.
@@ -207,7 +206,17 @@ public class DwdWarningBackgroundService : BackgroundService
             try
             {
                 var embed = DwdWarningMessageBuilder.Build(warning, now, _options.DwdWarning);
-                await PostToWarningChannelAsync(channel, embed).ConfigureAwait(false);
+                bool posted = await PostToWarningChannelAsync(channel, embed).ConfigureAwait(false);
+                if (!posted)
+                {
+                    // A failed send must not be recorded as delivered, or this warning is never retried.
+                    _logger.LogWarning(
+                        "Posting DWD warning {WarningId} to guild {GuildId} failed; will retry on the next cycle.",
+                        warning.Identifier,
+                        guildId);
+                    continue;
+                }
+
                 postedGuildIds.Add(guildId);
 
                 _logger.LogDebug(
@@ -264,7 +273,7 @@ public class DwdWarningBackgroundService : BackgroundService
             : ChannelResolver.TryGetOrCreateFeatureChannelAsync(
                 guild,
                 _discordClient.CurrentUser?.Id ?? 0,
-                TargetChannelName,
+                _options.DwdWarningChannelName,
                 BuildChannelTopic(),
                 _logger);
     }
@@ -284,6 +293,6 @@ public class DwdWarningBackgroundService : BackgroundService
     /// <param name="channel">The channel that receives the warning.</param>
     /// <param name="embed">The warning embed.</param>
     /// <returns>A task that completes once the message has been sent.</returns>
-    protected virtual Task PostToWarningChannelAsync(ITextChannel channel, Embed embed)
+    protected virtual Task<bool> PostToWarningChannelAsync(ITextChannel channel, Embed embed)
         => CardSender.SendCardAsync(channel, CardBuilder.FromEmbed(embed), embed, _logger);
 }

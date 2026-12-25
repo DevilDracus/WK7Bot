@@ -47,6 +47,7 @@ public class AchievementUnlockDigestBackgroundServiceTests
                 DiscordTestDoubles.CreateClient(),
                 steamService ?? Mock.Of<ISteamService>(),
                 health,
+                new FeatureGate(Microsoft.Extensions.Options.Options.Create(options)),
                 Microsoft.Extensions.Options.Options.Create(options),
                 NullLogger<AchievementUnlockDigestBackgroundService>.Instance)
         {

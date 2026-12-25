@@ -38,21 +38,23 @@ public class UserAccountLinkRepository : IUserAccountLinkRepository
     /// <inheritdoc />
     public async Task<UserAccountLink?> GetAsync(ulong discordUserId, string provider, CancellationToken cancellationToken = default)
     {
+        var normalizedProvider = provider.ToLowerInvariant();
         await using var context = await _dbContextFactory.CreateDbContextAsync(cancellationToken);
         return await context.UserAccountLinks
             .AsNoTracking()
-            .FirstOrDefaultAsync(l => l.DiscordUserId == discordUserId && l.Provider == provider, cancellationToken);
+            .FirstOrDefaultAsync(l => l.DiscordUserId == discordUserId && l.Provider.ToLower() == normalizedProvider, cancellationToken);
     }
 
     /// <inheritdoc />
     public async Task UpsertAsync(UserAccountLink link, CancellationToken cancellationToken = default)
     {
+        var normalizedProvider = link.Provider.ToLowerInvariant();
         await using var context = await _dbContextFactory.CreateDbContextAsync(cancellationToken);
         await using var transaction = await context.Database.BeginTransactionAsync(cancellationToken);
         try
         {
             var existing = await context.UserAccountLinks
-                .FirstOrDefaultAsync(l => l.DiscordUserId == link.DiscordUserId && l.Provider == link.Provider, cancellationToken);
+                .FirstOrDefaultAsync(l => l.DiscordUserId == link.DiscordUserId && l.Provider.ToLower() == normalizedProvider, cancellationToken);
 
             if (existing is null)
             {
@@ -81,9 +83,10 @@ public class UserAccountLinkRepository : IUserAccountLinkRepository
     /// <inheritdoc />
     public async Task<bool> RemoveAsync(ulong discordUserId, string provider, CancellationToken cancellationToken = default)
     {
+        var normalizedProvider = provider.ToLowerInvariant();
         await using var context = await _dbContextFactory.CreateDbContextAsync(cancellationToken);
         var existing = await context.UserAccountLinks
-            .FirstOrDefaultAsync(l => l.DiscordUserId == discordUserId && l.Provider == provider, cancellationToken);
+            .FirstOrDefaultAsync(l => l.DiscordUserId == discordUserId && l.Provider.ToLower() == normalizedProvider, cancellationToken);
         if (existing is null)
         {
             return false;

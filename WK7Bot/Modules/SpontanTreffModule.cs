@@ -3,6 +3,8 @@ namespace WK7Bot.Modules;
 using System.Net;
 using Discord;
 using Discord.Interactions;
+using Microsoft.Extensions.Options;
+using WK7Bot.Options;
 using Discord.Net;
 using Microsoft.Extensions.Logging;
 using WK7Bot.Core.Entities;
@@ -16,11 +18,11 @@ using WK7Bot.Services.Interfaces;
 /// </summary>
 public class SpontanTreffModule : BotModuleBase
 {
-    private const string TargetChannelName = "🎉spontan-treff";
     private const string EveryoneMention = "@everyone";
     private const int DefaultOpenMinutes = 30;
     private const int MaxOpenMinutes = 1440;
 
+    private readonly Wk7BotOptions _options;
     private readonly ISpontanTreffRepository _repository;
     private readonly IDiscordScheduledEventService _scheduledEventService;
     private readonly ILogger<SpontanTreffModule> _logger;
@@ -39,8 +41,10 @@ public class SpontanTreffModule : BotModuleBase
     public SpontanTreffModule(
         ISpontanTreffRepository repository,
         IDiscordScheduledEventService scheduledEventService,
+        IOptions<Wk7BotOptions> options,
         ILogger<SpontanTreffModule> logger)
     {
+        _options = options?.Value ?? throw new ArgumentNullException(nameof(options));
         _repository = repository ?? throw new ArgumentNullException(nameof(repository));
         _scheduledEventService = scheduledEventService ?? throw new ArgumentNullException(nameof(scheduledEventService));
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
@@ -58,7 +62,7 @@ public class SpontanTreffModule : BotModuleBase
             : ChannelResolver.TryGetOrCreateFeatureChannelAsync(
                 guild,
                 Context.Client.CurrentUser?.Id ?? 0,
-                TargetChannelName,
+                _options.SpontanTreffChannelName,
                 "Kurzfristige Treffen: Auf dem Weg oder Absagen mit einem Klick.",
                 _logger);
     }
@@ -117,7 +121,7 @@ public class SpontanTreffModule : BotModuleBase
             var targetChannel = await GetOrCreateTreffChannelAsync();
             if (targetChannel == null)
             {
-                await FollowupAsync($"❌ Der Kanal `#{TargetChannelName}` konnte auf diesem Server nicht gefunden oder erstellt werden.", ephemeral: true).ConfigureAwait(false);
+                await FollowupAsync($"❌ Der Kanal `#{_options.SpontanTreffChannelName}` konnte auf diesem Server nicht gefunden oder erstellt werden.", ephemeral: true).ConfigureAwait(false);
                 return;
             }
 

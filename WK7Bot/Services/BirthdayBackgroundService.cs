@@ -84,6 +84,8 @@ public class BirthdayBackgroundService : BackgroundService
         var due = await repository.GetDueTodayAsync(now.Month, now.Day, now.Year, stoppingToken);
         foreach (var birthday in due)
         {
+            bool announced = false;
+
             foreach (var guildId in guildIds)
             {
                 var channel = await GetOrCreateBirthdayChannelAsync(guildId);
@@ -93,10 +95,23 @@ public class BirthdayBackgroundService : BackgroundService
                     continue;
                 }
 
-                await channel.SendMessageAsync($"🎂 <@{birthday.DiscordUserId}> hat heute Geburtstag! Alles Gute! 🎉").ConfigureAwait(false);
+                try
+                {
+                    await channel.SendMessageAsync($"🎂 <@{birthday.DiscordUserId}> hat heute Geburtstag! Alles Gute! 🎉").ConfigureAwait(false);
+                    announced = true;
+                }
+                catch (Exception ex) when (ex is not OperationCanceledException || !stoppingToken.IsCancellationRequested)
+                {
+                    _logger.LogWarning(ex, "Could not post the birthday for user {UserId} to guild {GuildId}; will retry.", birthday.DiscordUserId, guildId);
+                }
             }
 
-            await repository.MarkAnnouncedAsync(birthday.Id, now.Year, stoppingToken).ConfigureAwait(false);
+            // Only a birthday that actually reached a channel is marked; a channel outage must not
+            // suppress the greeting for the whole year.
+            if (announced)
+            {
+                await repository.MarkAnnouncedAsync(birthday.Id, now.Year, stoppingToken).ConfigureAwait(false);
+            }
         }
     }
 

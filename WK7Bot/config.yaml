@@ -1,6 +1,6 @@
 ﻿name: "WK7 Bot"
 description: "Discord Bot for Home Assistant integration and RSS feed management."
-version: "1.1.72"
+version: "1.1.73"
 slug: "wk7bot"
 image: "ghcr.io/devildracus/wk7bot"
 ingress: true
@@ -50,7 +50,6 @@ options:
   steam_friend_digest_channel_name: "\U0001F3C6leaderboard"
   steam_friend_digest_post_time: "19:00"
   steam_friend_digest_post_weekday: "Saturday"
-  trivia_channel_name: "\U0001F9E0trivia"
   leaderboard_post_weekday: "Monday"
   leaderboard_post_time: "18:00"
   mqtt_host: "core-mosquitto"
@@ -64,11 +63,12 @@ options:
   battlenet_locale: "de_DE"
   gemini_api_key: ""
   gemini_models: []
+  xp_level_roles: {}
   itad_api_key: ""
   discord_steam_mappings: []
   discord_battlenet_mappings: []
   discord_dm_user_ids: []
-  error_notify_user_ids: ["162201162257399808"]
+  error_notify_user_ids: []
   alexa_notification:
     target_user_id: ""
     api_token: ""
@@ -98,7 +98,10 @@ options:
     release_date_reminders_enabled: true
     steam_friend_digest_enabled: true
     price_history_enabled: true
-  birthday_enabled: true
+    game_night_enabled: true
+    xp_enabled: true
+    birthday_enabled: true
+    achievement_digest_enabled: true
   servers:
     wk7_server_id: "YOUR_WK7_SERVER_ID"
     test_server_id: "YOUR_BOT_TEST_SERVER_ID"
@@ -160,7 +163,6 @@ schema:
   steam_friend_digest_channel_name: str
   steam_friend_digest_post_time: str
   steam_friend_digest_post_weekday: str
-  trivia_channel_name: str
   leaderboard_post_weekday: str
   leaderboard_post_time: str
   mqtt_host: str
@@ -216,7 +218,10 @@ schema:
     release_date_reminders_enabled: bool
     steam_friend_digest_enabled: bool
     price_history_enabled: bool
-  birthday_enabled: bool
+    game_night_enabled: bool
+    xp_enabled: bool
+    birthday_enabled: bool
+    achievement_digest_enabled: bool
   servers:
     wk7_server_id: str
     test_server_id: str

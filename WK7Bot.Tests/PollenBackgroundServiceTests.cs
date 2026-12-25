@@ -66,10 +66,10 @@ public class PollenBackgroundServiceTests
             return Task.FromResult<ITextChannel?>(Mock.Of<ITextChannel>(c => c.Id == guildId));
         }
 
-        protected override Task PostToPollenChannelAsync(ITextChannel channel, Embed embed, CancellationToken cancellationToken)
+        protected override Task<bool> PostToPollenChannelAsync(ITextChannel channel, Embed embed, CancellationToken cancellationToken)
         {
             Posts.Add((channel.Id, embed.Title ?? string.Empty));
-            return Task.CompletedTask;
+            return Task.FromResult(true);
         }
     }
 

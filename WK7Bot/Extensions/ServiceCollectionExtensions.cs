@@ -410,7 +410,7 @@ public static class ServiceCollectionExtensions
         }
 
         // Achievement unlock digest (polls Steam achievements for linked users)
-        if (featureGate.IsEnabled("achievement_unlock_digest"))
+        if (featureGate.IsEnabled(FeatureKeys.AchievementDigest))
         {
             services.AddHostedService<AchievementUnlockDigestBackgroundService>();
         }

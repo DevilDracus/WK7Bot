@@ -34,7 +34,6 @@ public class FoodPublisherService : BackgroundService
     private readonly TimeProvider _timeProvider;
     private readonly ILogger<FoodPublisherService> _logger;
 
-    private const string TargetChannelName = "🍎food";
 
     /// <summary>
     /// Earliest time of day the monthly produce post may go out (09:00).
@@ -265,8 +264,7 @@ public class FoodPublisherService : BackgroundService
             now.GermanMonthName(),
             "Gesendet vom WK7 Bot • Regionale Saisonware");
 
-        await CardSender.SendCardAsync(channel, CardBuilder.FromEmbed(embed), embed, _logger).ConfigureAwait(false);
-        return true;
+        return await CardSender.SendCardAsync(channel, CardBuilder.FromEmbed(embed), embed, _logger).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -303,8 +301,7 @@ public class FoodPublisherService : BackgroundService
                 recipe,
                 $"Automatisch veröffentlicht • Saisonale Zutaten: {string.Join(", ", seasonalTerms)}");
 
-            await CardSender.SendCardAsync(channel, CardBuilder.FromEmbed(embed), embed, _logger).ConfigureAwait(false);
-            return true;
+            return await CardSender.SendCardAsync(channel, CardBuilder.FromEmbed(embed), embed, _logger).ConfigureAwait(false);
         }
 
         _logger.LogWarning(
@@ -315,9 +312,8 @@ public class FoodPublisherService : BackgroundService
         if (generated == null)
             return false;
 
-        await channel.SendMessageAsync(
-            embed: RecipeEmbedBuilder.BuildGenerated(generated, "Geeignet für Dialyse & Nierentransplantation"));
-        return true;
+        var generatedEmbed = RecipeEmbedBuilder.BuildGenerated(generated, "Geeignet für Dialyse & Nierentransplantation");
+        return await CardSender.SendCardAsync(channel, CardBuilder.FromEmbed(generatedEmbed), generatedEmbed, _logger).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -432,14 +428,14 @@ public class FoodPublisherService : BackgroundService
             var channel = await ChannelResolver.TryGetOrCreateFeatureChannelAsync(
                 guild,
                 _discordClient.CurrentUser?.Id ?? 0,
-                TargetChannelName,
+                _options.FoodChannelName,
                 "Food publishing channel",
                 _logger);
             if (channel is ITextChannel textChannel)
                 return (SocketTextChannel?)textChannel;
         }
 
-        _logger.LogWarning("Target channel '{ChannelName}' could not be resolved in any target server.", TargetChannelName);
+        _logger.LogWarning("Target channel '{ChannelName}' could not be resolved in any target server.", _options.FoodChannelName);
         return null;
     }
 

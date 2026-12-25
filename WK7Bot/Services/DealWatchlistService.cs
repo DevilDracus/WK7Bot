@@ -145,7 +145,14 @@ public class DealWatchlistService : IDealWatchlistService
                     .WithColor(price.IsHistoricalLow ? Color.Gold : Color.Green)
                     .WithTimestamp(DateTimeOffset.UtcNow)
                     .WithFooter("WK7 Bot • Deal-Watchlist");
-                await CardSender.SendCardAsync(dm, CardBuilder.FromEmbed(embed.Build()), embed.Build(), _logger, cancellationToken).ConfigureAwait(false);
+                bool sent = await CardSender.SendCardAsync(dm, CardBuilder.FromEmbed(embed.Build()), embed.Build(), _logger, cancellationToken).ConfigureAwait(false);
+                if (!sent)
+                {
+                    // Leave the cooldown untouched so the next pass retries this alert.
+                    _logger.LogWarning("Deal watch alert for {GameName} could not be delivered to user {UserId}; will retry.", item.GameName, item.DiscordUserId);
+                    continue;
+                }
+
                 priceUpdates.Add(new DealWatchPriceUpdate(item.Id, price.CurrentPrice, price.DiscountPercent, DateTime.UtcNow));
                 alerts++;
             }

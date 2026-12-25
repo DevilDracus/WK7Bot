@@ -82,6 +82,9 @@ public static class FeatureKeys
     /// <summary>Key of the leveling &amp; XP feature.</summary>
     public const string Xp = "xp_enabled";
 
+    /// <summary>Feature key of the Steam achievement unlock digest.</summary>
+    public const string AchievementDigest = "achievement_digest_enabled";
+
     /// <summary>
     /// Every known feature key. Used by the runtime <c>/config feature</c> command to validate input
     /// and to render the current state of all switches.
@@ -112,7 +115,8 @@ public static class FeatureKeys
         ReleaseDateReminders,
         SteamFriendDigest,
         PriceHistory,
-        Xp
+        Xp,
+        AchievementDigest
     };
 
     /// <summary>

@@ -344,28 +344,4 @@ public class Wk7BotOptions
     [ConfigurationKeyName("leaderboard_post_time")]
     public string LeaderboardPostTime { get; init; } = "18:00";
 
-    /// <summary>
-    /// HTTP timeout ceilings. Each typed client registers its timeout from this value when an explicit
-    /// DI configuration is missing; explicit registration still wins.
-    /// </summary>
-    [ConfigurationKeyName("http_timeouts")]
-    public Wk7BotHttpClientTimeouts HttpTimeouts { get; init; } = new();
-}
-
-/// <summary>
-/// 3.1: Centralized HTTP timeout ceilings, grouped by expected latency.
-/// </summary>
-public sealed class Wk7BotHttpClientTimeouts
-{
-    /// <summary>Fast-path ceiling (seconds): health probes, Alexa notifications, HA supervisor proxy.</summary>
-    [ConfigurationKeyName("fast")]
-    public int FastSeconds { get; init; } = 10;
-
-    /// <summary>Default ceiling (seconds): API-grade HTTP clients.</summary>
-    [ConfigurationKeyName("default")]
-    public int DefaultSeconds { get; init; } = 30;
-
-    /// <summary>Slow ceiling (seconds): DWD warnings, recipe fetching — long-form payloads.</summary>
-    [ConfigurationKeyName("slow")]
-    public int SlowSeconds { get; init; } = 45;
 }

@@ -65,7 +65,7 @@ public class LeipzigWasteBackgroundServiceTests
             return Task.FromResult<ITextChannel?>(Mock.Of<ITextChannel>(c => c.Id == guildId));
         }
 
-        protected override Task PostToWasteChannelAsync(ITextChannel channel, Embed embed)
+        protected override Task<bool> PostToWasteChannelAsync(ITextChannel channel, Embed embed)
         {
             if (FailingGuilds.Contains(channel.Id))
             {
@@ -73,7 +73,7 @@ public class LeipzigWasteBackgroundServiceTests
             }
 
             Posts.Add((channel.Id, embed.Title ?? string.Empty));
-            return Task.CompletedTask;
+            return Task.FromResult(true);
         }
     }
 

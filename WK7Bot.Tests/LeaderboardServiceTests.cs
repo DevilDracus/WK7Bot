@@ -18,14 +18,18 @@ public class LeaderboardServiceTests
         ISteamService? steam = null,
         IBattleNetService? battleNet = null)
     {
-        var repository = new Mock<IUserAccountLinkRepository>();
-        repository.Setup(r => r.GetAllAsync(It.IsAny<CancellationToken>())).ReturnsAsync(links);
+        var resolver = new Mock<IAccountLinkResolver>();
+        resolver.Setup(r => r.GetSteamLinksAsync(It.IsAny<CancellationToken>()))
+            .ReturnsAsync(links.Where(l => l.Provider == "steam")
+                .Select(l => new SteamAccountLink(l.DiscordUserId, l.ExternalId)).ToList());
+        resolver.Setup(r => r.GetBattleNetLinksAsync(It.IsAny<CancellationToken>()))
+            .ReturnsAsync(links.Where(l => l.Provider == "battlenet" && !string.IsNullOrWhiteSpace(l.RefreshToken))
+                .Select(l => new BattleNetAccountLink(l.DiscordUserId, l.RefreshToken!, l.Region, l.ExternalId)).ToList());
         return new LeaderboardService(
-            repository.Object,
+            resolver.Object,
             steam ?? Mock.Of<ISteamService>(),
             battleNet ?? Mock.Of<IBattleNetService>(),
             new DiscordSocketClient(),
-            Microsoft.Extensions.Options.Options.Create(new Wk7BotOptions()),
             NullLogger<LeaderboardService>.Instance);
     }
 

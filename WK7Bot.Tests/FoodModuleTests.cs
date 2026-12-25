@@ -33,7 +33,7 @@ public class FoodModuleTests
             ITextChannel? channel,
             IRandomSource? randomSource = null,
             IOpenFoodFactsService? openFoodFactsService = null)
-            : base(geminiFoodService, recipeSearchService, openFoodFactsService ?? new Mock<IOpenFoodFactsService>().Object, new CommandRateLimiter(), NullLogger<FoodModule>.Instance, randomSource)
+            : base(geminiFoodService, recipeSearchService, openFoodFactsService ?? new Mock<IOpenFoodFactsService>().Object, new CommandRateLimiter(), Microsoft.Extensions.Options.Options.Create(new WK7Bot.Options.Wk7BotOptions()), NullLogger<FoodModule>.Instance, randomSource)
         {
             _channel = channel;
         }
@@ -127,15 +127,15 @@ public class FoodModuleTests
         var rateLimiter = new CommandRateLimiter();
         var openFoodFacts = new Mock<IOpenFoodFactsService>().Object;
         Assert.Throws<ArgumentNullException>(() => new FoodModule(
-            null!, new Mock<IRecipeSearchService>().Object, openFoodFacts, rateLimiter, NullLogger<FoodModule>.Instance));
+            null!, new Mock<IRecipeSearchService>().Object, openFoodFacts, rateLimiter, Microsoft.Extensions.Options.Options.Create(new WK7Bot.Options.Wk7BotOptions()), NullLogger<FoodModule>.Instance));
         Assert.Throws<ArgumentNullException>(() => new FoodModule(
-            new Mock<IGeminiFoodService>().Object, null!, openFoodFacts, rateLimiter, NullLogger<FoodModule>.Instance));
+            new Mock<IGeminiFoodService>().Object, null!, openFoodFacts, rateLimiter, Microsoft.Extensions.Options.Options.Create(new WK7Bot.Options.Wk7BotOptions()), NullLogger<FoodModule>.Instance));
         Assert.Throws<ArgumentNullException>(() => new FoodModule(
-            new Mock<IGeminiFoodService>().Object, new Mock<IRecipeSearchService>().Object, null!, rateLimiter, NullLogger<FoodModule>.Instance));
+            new Mock<IGeminiFoodService>().Object, new Mock<IRecipeSearchService>().Object, null!, rateLimiter, Microsoft.Extensions.Options.Options.Create(new WK7Bot.Options.Wk7BotOptions()), NullLogger<FoodModule>.Instance));
         Assert.Throws<ArgumentNullException>(() => new FoodModule(
-            new Mock<IGeminiFoodService>().Object, new Mock<IRecipeSearchService>().Object, openFoodFacts, null!, NullLogger<FoodModule>.Instance));
+            new Mock<IGeminiFoodService>().Object, new Mock<IRecipeSearchService>().Object, openFoodFacts, null!, Microsoft.Extensions.Options.Options.Create(new WK7Bot.Options.Wk7BotOptions()), NullLogger<FoodModule>.Instance));
         Assert.Throws<ArgumentNullException>(() => new FoodModule(
-            new Mock<IGeminiFoodService>().Object, new Mock<IRecipeSearchService>().Object, openFoodFacts, rateLimiter, null!));
+            new Mock<IGeminiFoodService>().Object, new Mock<IRecipeSearchService>().Object, openFoodFacts, rateLimiter, null!, NullLogger<FoodModule>.Instance));
     }
 
     [Fact]

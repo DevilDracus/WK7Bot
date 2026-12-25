@@ -18,27 +18,24 @@ public class LeaderboardService : ILeaderboardService
     /// <summary>Maximum number of entries rendered in a leaderboard.</summary>
     private const int MaxLeaderboardEntries = 25;
 
-    private readonly IUserAccountLinkRepository _linkRepository;
+    private readonly IAccountLinkResolver _linkResolver;
     private readonly ISteamService _steamService;
     private readonly IBattleNetService _battleNetService;
     private readonly DiscordSocketClient _discordClient;
-    private readonly IOptions<Wk7BotOptions> _options;
     private readonly ILogger<LeaderboardService> _logger;
 
     /// <summary>Initializes a new instance of the <see cref="LeaderboardService"/> class.</summary>
     public LeaderboardService(
-        IUserAccountLinkRepository linkRepository,
+        IAccountLinkResolver linkResolver,
         ISteamService steamService,
         IBattleNetService battleNetService,
         DiscordSocketClient discordClient,
-        IOptions<Wk7BotOptions> options,
         ILogger<LeaderboardService> logger)
     {
-        _linkRepository = linkRepository ?? throw new ArgumentNullException(nameof(linkRepository));
+        _linkResolver = linkResolver ?? throw new ArgumentNullException(nameof(linkResolver));
         _steamService = steamService ?? throw new ArgumentNullException(nameof(steamService));
         _battleNetService = battleNetService ?? throw new ArgumentNullException(nameof(battleNetService));
         _discordClient = discordClient ?? throw new ArgumentNullException(nameof(discordClient));
-        _options = options ?? throw new ArgumentNullException(nameof(options));
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
     }
 
@@ -145,46 +142,16 @@ public class LeaderboardService : ILeaderboardService
 
     private async Task<List<(ulong DiscordUserId, string SteamId)>> GetSteamLinksAsync(CancellationToken cancellationToken)
     {
-        Dictionary<ulong, string> result = [];
-        foreach (var mapping in _options.Value.DiscordSteamMappings)
-        {
-            if (ulong.TryParse(mapping.DiscordUserId, out var id) && !string.IsNullOrWhiteSpace(mapping.SteamId))
-            {
-                result[id] = mapping.SteamId;
-            }
-        }
-
-        foreach (var link in await _linkRepository.GetAllAsync(cancellationToken).ConfigureAwait(false))
-        {
-            if (link.Provider == AccountProviders.Steam && !string.IsNullOrWhiteSpace(link.ExternalId))
-            {
-                result[link.DiscordUserId] = link.ExternalId;
-            }
-        }
-
-        return result.Select(kv => (kv.Key, kv.Value)).ToList();
+        // The resolver merges option mappings with runtime links; re-implementing that merge here
+        // made the leaderboard a fourth copy that could drift from the shared source.
+        IReadOnlyList<SteamAccountLink> links = await _linkResolver.GetSteamLinksAsync(cancellationToken).ConfigureAwait(false);
+        return links.Select(link => (link.DiscordUserId, link.SteamId)).ToList();
     }
 
     private async Task<List<(ulong DiscordUserId, string RefreshToken)>> GetBattleNetLinksAsync(CancellationToken cancellationToken)
     {
-        Dictionary<ulong, string> result = [];
-        foreach (var mapping in _options.Value.DiscordBattleNetMappings)
-        {
-            if (ulong.TryParse(mapping.DiscordUserId, out var id) && !string.IsNullOrWhiteSpace(mapping.RefreshToken))
-            {
-                result[id] = mapping.RefreshToken;
-            }
-        }
-
-        foreach (var link in await _linkRepository.GetAllAsync(cancellationToken).ConfigureAwait(false))
-        {
-            if (link.Provider == AccountProviders.BattleNet && !string.IsNullOrWhiteSpace(link.RefreshToken))
-            {
-                result[link.DiscordUserId] = link.RefreshToken!;
-            }
-        }
-
-        return result.Select(kv => (kv.Key, kv.Value)).ToList();
+        IReadOnlyList<BattleNetAccountLink> links = await _linkResolver.GetBattleNetLinksAsync(cancellationToken).ConfigureAwait(false);
+        return links.Select(link => (link.DiscordUserId, link.RefreshToken)).ToList();
     }
 
     /// <summary>Resolves a display name for a user.</summary>

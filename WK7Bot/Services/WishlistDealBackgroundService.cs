@@ -161,10 +161,12 @@ public class WishlistDealBackgroundService : BackgroundService
         _logger.LogInformation("{Count} deal alerts triggered; posting to channel.", alerts.Count);
 
         // Post alerts
-        var posted = await PostAlertsAsync(alerts, cancellationToken);
-        if (posted)
+        var delivered = await PostAlertsAsync(alerts, cancellationToken);
+        if (delivered.Count > 0)
         {
-            await RecordTriggeredAlertsAsync(alerts, cancellationToken).ConfigureAwait(false);
+            // Record only the alerts that actually reached a channel; the rest stay eligible so a
+            // partial failure is retried instead of being suppressed by the cooldown.
+            await RecordTriggeredAlertsAsync(delivered, cancellationToken).ConfigureAwait(false);
         }
         else
         {
@@ -373,10 +375,10 @@ public class WishlistDealBackgroundService : BackgroundService
     /// </summary>
     /// <param name="alerts">The alerts to post.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
-    private async Task<bool> PostAlertsAsync(IReadOnlyList<WishlistDealAlert> alerts, CancellationToken cancellationToken)
+    private async Task<IReadOnlyList<WishlistDealAlert>> PostAlertsAsync(IReadOnlyList<WishlistDealAlert> alerts, CancellationToken cancellationToken)
     {
         var targetGuildIds = GetTargetGuildIds();
-        var postedAny = false;
+        HashSet<uint> deliveredAppIds = [];
 
         foreach (var guildId in targetGuildIds)
         {
@@ -395,7 +397,7 @@ public class WishlistDealBackgroundService : BackgroundService
                 try
                 {
                     await channel.SendMessageAsync(text: mentions, embed: embed, allowedMentions: new AllowedMentions { UserIds = alert.NotifiedUserIds }).ConfigureAwait(false);
-                    postedAny = true;
+                    deliveredAppIds.Add(alert.AppId);
                 }
                 catch (Exception ex)
                 {
@@ -404,7 +406,7 @@ public class WishlistDealBackgroundService : BackgroundService
             }
         }
 
-        return postedAny;
+        return alerts.Where(a => deliveredAppIds.Contains(a.AppId)).ToList();
     }
 
     /// <summary>

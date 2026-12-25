@@ -1,3 +1,4 @@
+using Discord;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
@@ -15,19 +16,27 @@ public class BirthdayBackgroundServiceTests
     private sealed class TestableService : BirthdayBackgroundService
     {
         private readonly IReadOnlyList<ulong> _guildIds;
+        private readonly ITextChannel? _channel;
 
         public TestableService(
             IServiceScopeFactory scopeFactory,
             IFeatureHealthTracker health,
             Wk7BotOptions options,
-            IReadOnlyList<ulong>? guildIds = null)
+            IReadOnlyList<ulong>? guildIds = null,
+            ITextChannel? channel = null)
             : base(
                 scopeFactory,
                 DiscordTestDoubles.CreateClient(),
                 health,
                 Microsoft.Extensions.Options.Options.Create(options),
                 NullLogger<BirthdayBackgroundService>.Instance)
-            => _guildIds = guildIds ?? Array.Empty<ulong>();
+            {
+                _guildIds = guildIds ?? Array.Empty<ulong>();
+                _channel = channel;
+            }
+
+        protected override Task<ITextChannel?> GetOrCreateBirthdayChannelAsync(ulong guildId)
+            => Task.FromResult(_channel);
 
         public Task ExecuteAsyncPublic(CancellationToken cancellationToken) => ExecuteAsync(cancellationToken);
 
@@ -76,7 +85,7 @@ public class BirthdayBackgroundServiceTests
             .Setup(r => r.GetDueTodayAsync(It.IsAny<int>(), It.IsAny<int>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new List<Birthday>());
 
-        var service = new TestableService(scopeFactory, health, new Wk7BotOptions(), new ulong[] { 1 });
+        var service = new TestableService(scopeFactory, health, new Wk7BotOptions(), new ulong[] { 1 }, Mock.Of<ITextChannel>());
 
         using var cts = new CancellationTokenSource();
         var executeTask = service.ExecuteAsyncPublic(cts.Token);
@@ -97,7 +106,7 @@ public class BirthdayBackgroundServiceTests
             .Setup(r => r.GetDueTodayAsync(It.IsAny<int>(), It.IsAny<int>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
             .ThrowsAsync(new InvalidOperationException("database unavailable"));
 
-        var service = new TestableService(scopeFactory, health, new Wk7BotOptions(), new ulong[] { 1 });
+        var service = new TestableService(scopeFactory, health, new Wk7BotOptions(), new ulong[] { 1 }, Mock.Of<ITextChannel>());
 
         using var cts = new CancellationTokenSource();
         var executeTask = service.ExecuteAsyncPublic(cts.Token);
@@ -126,7 +135,7 @@ public class BirthdayBackgroundServiceTests
             .Setup(r => r.GetDueTodayAsync(It.IsAny<int>(), It.IsAny<int>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new List<Birthday> { birthday });
 
-        var service = new TestableService(scopeFactory, health, new Wk7BotOptions(), new ulong[] { 1 });
+        var service = new TestableService(scopeFactory, health, new Wk7BotOptions(), new ulong[] { 1 }, Mock.Of<ITextChannel>());
 
         using var cts = new CancellationTokenSource();
         var executeTask = service.ExecuteAsyncPublic(cts.Token);

@@ -36,6 +36,7 @@ public class WeekendDigestBackgroundServiceTests
             : base(
                 DiscordTestDoubles.CreateClient(),
                 new Mock<IDiscordScheduledEventService>().Object,
+                Microsoft.Extensions.Options.Options.Create(new WK7Bot.Options.Wk7BotOptions()),
                 NullLogger<WeekendDigestDispatcher>.Instance)
         {
         }

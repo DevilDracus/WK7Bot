@@ -1,6 +1,8 @@
 using Discord;
 using Discord.WebSocket;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
+using WK7Bot.Options;
 using WK7Bot.Core.Interfaces;
 using WK7Bot.Core.Utilities;
 using WK7Bot.Services.Interfaces;
@@ -13,8 +15,8 @@ namespace WK7Bot.Services;
 /// </summary>
 public class WeekendDigestDispatcher
 {
-    private const string TargetChannelName = "📅wochenende";
     private readonly DiscordSocketClient _discordClient;
+    private readonly Wk7BotOptions _options;
     private readonly IDiscordScheduledEventService _scheduledEventService;
     private readonly ILogger<WeekendDigestDispatcher> _logger;
 
@@ -27,9 +29,11 @@ public class WeekendDigestDispatcher
     public WeekendDigestDispatcher(
         DiscordSocketClient discordClient,
         IDiscordScheduledEventService scheduledEventService,
+        IOptions<Wk7BotOptions> options,
         ILogger<WeekendDigestDispatcher> logger)
     {
         _discordClient = discordClient ?? throw new ArgumentNullException(nameof(discordClient));
+        _options = options?.Value ?? throw new ArgumentNullException(nameof(options));
         _scheduledEventService = scheduledEventService ?? throw new ArgumentNullException(nameof(scheduledEventService));
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
     }
@@ -148,7 +152,7 @@ public class WeekendDigestDispatcher
         return await ChannelResolver.TryGetOrCreateFeatureChannelAsync(
             guild,
             _discordClient.CurrentUser?.Id ?? 0,
-            TargetChannelName,
+            _options.WeekendDigestChannelName,
             "Wochenend-Tipps aus Leipzig – Märkte, Kultur und Ausflüge mit Abstimmung.",
             _logger,
             allowReactions: true);

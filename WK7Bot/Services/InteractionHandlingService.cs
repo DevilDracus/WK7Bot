@@ -105,7 +105,11 @@ public class InteractionHandlingService : IHostedService
     {
         try
         {
-            var testGuildIdString = _configuration["Discord:TestGuildId"] ?? _configuration["TestGuildId"];
+            // servers.test_server_id is the documented option; the old Discord:TestGuildId key never existed,
+            // so commands always fell back to global registration.
+            var testGuildIdString = _configuration["servers:test_server_id"]
+                ?? _configuration["Discord:TestGuildId"]
+                ?? _configuration["TestGuildId"];
 
             if (ulong.TryParse(testGuildIdString, out ulong testGuildId))
             {
