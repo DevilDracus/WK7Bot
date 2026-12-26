@@ -156,50 +156,21 @@ public class StartupConfigurationValidator : BackgroundService
     }
 
     /// <summary>
-    /// Posts a brief one-line confirmation that the bot started successfully.
-    /// This gives the operator confidence without spamming a full embed on every restart.
+    /// Sends a brief one-line confirmation that the bot started successfully. Delivered only as a
+    /// direct message to the configured error notification recipients: the operator asked for
+    /// this privately, and posting it into the guild's system channel on every restart was noise
+    /// visible to all members.
     /// </summary>
     private async Task PostBriefConfirmationAsync(CancellationToken stoppingToken)
     {
         const string message = "✅ **WK7 Bot** started — all configuration items valid.";
-
-        var guild = ResolveReportGuild();
-        if (guild?.SystemChannel is not null)
-        {
-            try
-            {
-                await guild.SystemChannel.SendMessageAsync(message).ConfigureAwait(false);
-                return;
-            }
-            catch (Exception ex)
-            {
-                _logger.LogWarning(ex, "Could not post brief startup confirmation to guild system channel.");
-            }
-        }
-
-        // Fallback: DM the first configured error user
-        if (_options.ErrorNotifyUserIds.Count > 0 &&
-            ulong.TryParse(_options.ErrorNotifyUserIds[0], out var userId))
-        {
-            try
-            {
-                var user = await _discordClient.GetUserAsync(userId).ConfigureAwait(false);
-                if (user is not null)
-                {
-                    var dm = await user.CreateDMChannelAsync().ConfigureAwait(false);
-                    await dm.SendMessageAsync(message).ConfigureAwait(false);
-                }
-            }
-            catch (Exception ex)
-            {
-                _logger.LogWarning(ex, "Could not send brief startup confirmation via DM.");
-            }
-        }
+        await SendToOperatorsAsync(message, null, "brief startup confirmation", stoppingToken).ConfigureAwait(false);
     }
 
     /// <summary>
     /// Posts the validation report as an embed to the first available guild's system channel,
-    /// or falls back to direct messages.
+    /// or falls back to direct messages. A fully valid report goes only to the operators, like the
+    /// brief confirmation.
     /// </summary>
     private async Task PostReportAsync(ValidationReport report, CancellationToken stoppingToken)
     {
@@ -220,13 +191,20 @@ public class StartupConfigurationValidator : BackgroundService
             : $"{report.InvalidCount} configuration item(s) need attention. The bot will start, but some features may be unavailable.";
 
         embed.WithDescription(summary);
+        var built = embed.Build();
+
+        if (report.AllValid)
+        {
+            await SendToOperatorsAsync(null, built, "startup configuration report", stoppingToken).ConfigureAwait(false);
+            return;
+        }
 
         var guild = ResolveReportGuild();
         if (guild?.SystemChannel is not null)
         {
             try
             {
-                await guild.SystemChannel.SendMessageAsync(embed: embed.Build()).ConfigureAwait(false);
+                await guild.SystemChannel.SendMessageAsync(embed: built).ConfigureAwait(false);
                 return;
             }
             catch (Exception ex)
@@ -235,25 +213,71 @@ public class StartupConfigurationValidator : BackgroundService
             }
         }
 
-        // Fallback: DM the first configured error user
-        if (_options.ErrorNotifyUserIds.Count > 0 &&
-            ulong.TryParse(_options.ErrorNotifyUserIds[0], out var userId))
+        await SendToOperatorsAsync(null, built, "startup report", stoppingToken).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Sends a message or embed as a direct message to every configured error notification
+    /// recipient (resolving through REST when the user is not in cache), logging when none is set.
+    /// </summary>
+    /// <param name="text">Plain text to send, or null when sending an embed.</param>
+    /// <param name="embed">Embed to send, or null when sending text.</param>
+    /// <param name="description">Short name of the message for log lines.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    private async Task SendToOperatorsAsync(string? text, Embed? embed, string description, CancellationToken cancellationToken)
+    {
+        List<ulong> recipients = [];
+        foreach (var raw in _options.ErrorNotifyUserIds)
+        {
+            if (ulong.TryParse(raw, out var userId) && userId != 0 && !recipients.Contains(userId))
+            {
+                recipients.Add(userId);
+            }
+        }
+
+        if (recipients.Count == 0)
+        {
+            _logger.LogWarning("No error_notify_user_ids configured; could not deliver the {Description} by DM.", description);
+            return;
+        }
+
+        foreach (var userId in recipients)
         {
             try
             {
-                var user = await _discordClient.GetUserAsync(userId).ConfigureAwait(false);
-                if (user is not null)
+                var cached = _discordClient.GetUser(userId);
+                if (cached is not null)
                 {
-                    var dm = await user.CreateDMChannelAsync().ConfigureAwait(false);
-                    await dm.SendMessageAsync(embed: embed.Build()).ConfigureAwait(false);
+                    var dm = await cached.CreateDMChannelAsync().ConfigureAwait(false);
+                    await SendAsync(dm, text, embed).ConfigureAwait(false);
+                    continue;
                 }
+
+                var restUser = await _discordClient.Rest.GetUserAsync(userId).ConfigureAwait(false);
+                if (restUser is null)
+                {
+                    _logger.LogWarning("Could not resolve user {UserId} to deliver the {Description}.", userId, description);
+                    continue;
+                }
+
+                var restDm = await restUser.CreateDMChannelAsync().ConfigureAwait(false);
+                await SendAsync(restDm, text, embed).ConfigureAwait(false);
             }
             catch (Exception ex)
             {
-                _logger.LogWarning(ex, "Could not send startup report via DM.");
+                _logger.LogWarning(ex, "Could not send the {Description} to user {UserId} via DM.", description, userId);
             }
         }
     }
+
+    /// <summary>
+    /// Sends either the text or the embed on an already-opened direct-message channel.
+    /// </summary>
+    /// <param name="dm">The DM channel.</param>
+    /// <param name="text">Plain text, or null.</param>
+    /// <param name="embed">Embed, or null.</param>
+    private static Task SendAsync(IDMChannel dm, string? text, Embed? embed)
+        => embed is not null ? dm.SendMessageAsync(embed: embed) : dm.SendMessageAsync(text);
     /// <summary>
     /// Picks the guild for startup notices: the configured WK7 server when it has a system channel,
     /// otherwise the first guild that has one. Posting to <c>Guilds.First()</c> chose whatever guild
